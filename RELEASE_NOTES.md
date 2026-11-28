@@ -1,5 +1,22 @@
 # Release Notes
 
+## GATE-111 approved with conditions; GATE-110 conditions closed; D4 re-check failed: 2026-11-27
+
+Brian Prascher approved GATE-111 (store part D3, G3 with G2 public items) with conditions on 2026-11-27, in a genuine user message relayed by the coordinator (decision bead chess-a0r.3.63, baseline B6; no verbatim quotation). Brian committed, merged to `main` and pushed. The Decision Log text is entered in `docs/requirements.md` as **CR-38** (change-history extension 28). The edits that record this are the systems engineer's uncommitted G0 record keeping.
+
+### Decisions
+- **Gates approved so far:** GATE-108, GATE-109 and GATE-110 (CR-35, CR-36, CR-37) and now **GATE-111 with conditions** (CR-38). **GATE-110: all conditions closed** (condition 1 accepted: the structural source-text pin in `tie_break.rs` stands; conditions 2 and 3 closed).
+- **GATE-111 conditions (tracked in bead chess-a0r.3.64):** the four test gaps R17, R29, R37 and R48 closed by tests that fail on the old behaviour: **open**. D3RL-01 **REFUSE**: a later-only batch after `unpark_game` is refused with a typed error, not applied over a hole: **open** (decided, not built). D3RL-04: a retry cap for transient SQLite errors: **open** (decided, not built). The G2 names, bounds (256 and 4 096, ESTIMATES) and the transient list are accepted as built: **closed**. The `ended_at` (D-144) and `matchup` (D-146) rules are part of this approval: **closed**.
+- **GATE-112 (D4) not approved.** The limited fresh re-check of the D4 fixes (`docs/engineering/review-chess-store-D4-fixes.md`) returned **FAIL for the fixes**: two more Majors, FIND-D4F-R01 and FIND-D4F-R02. Brian accepted the program manager's route: the System Architect reviews the resume protocol as a whole (one claim protocol, one lock order), then the engineer's second fix round, then a third fresh limited re-check. The D4 protocol review is in progress.
+
+### Not done, not verified
+- D3RL-01 REFUSE, the D3RL-04 retry cap and the four test gaps are **not built**.
+- GATE-112 is not approved; D4 re-check findings R01 and R02 are open and the `open_for_resume` signature and public surface (FIND-D4R-08) are not decided.
+- Store part C and `chess-app` are not started.
+- Not verified: the D2 suite status behind GATE-109 condition 1 (a program manager figure, not re-run by the systems engineer).
+- Not run: power loss, a hosted CI run, Intel, the online `npm audit` path, sanitizers and cargo-mutants.
+- The 2026-11-26 entry below remains history; where it says GATE-111 is not approved or GATE-110 conditions are open, this entry supersedes it.
+
 ## GATE-110 approved with conditions; store part D4 review fixes built, re-check pending: 2026-11-26
 
 Brian Prascher approved GATE-110 (store part D5: statistics rows, evaluations, variations, job queue; G2) with three conditions on 2026-11-26, in a genuine user message relayed by the coordinator (decision bead chess-a0r.3.61, baseline B6; no verbatim quotation). Brian committed and merged to `main` locally; it is not yet pushed. The Decision Log text is entered in `docs/requirements.md` as **CR-37** (change-history extension 27). The edits that record this are the systems engineer's uncommitted G0 record keeping.

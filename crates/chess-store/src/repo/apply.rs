@@ -75,6 +75,17 @@ pub(crate) fn with_busy<T>(
     result
 }
 
+/// Whether a batch must continue the stored journal of its game (D3RL-01, GATE-111 condition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Continuity {
+    /// The ordinary rule: nothing is checked (the caller is trusted to pass what follows).
+    Unchecked,
+    /// The game's held queue was dropped by `unpark_game`: the batch must start at or below
+    /// `max(stored journal_seq, 1) + 1` (a whole journal starts at record 1 and always qualifies),
+    /// else it is refused with `JournalGap` and nothing is written.
+    Required,
+}
+
 /// `apply_records(game, records)`: one transaction for the batch (SDD 3.7.2). Records must be in
 /// strictly increasing `seq` order; a batch that is not is a caller bug (`InvariantViolated`).
 /// An empty batch changes nothing.
@@ -83,6 +94,7 @@ pub(crate) fn apply_records(
     game: GameId,
     records: &[JournalRecord],
     ctx: &Path,
+    continuity: Continuity,
 ) -> Result<(), StoreError> {
     let Some(last) = records.last() else {
         return Ok(());
@@ -111,6 +123,16 @@ pub(crate) fn apply_records(
             tx.query_row("SELECT journal_seq FROM game WHERE id = ?1", [key], |r| {
                 r.get(0)
             })?;
+        // D3RL-01: after `unpark_game` dropped queued batches, the batch must continue the rows
+        // (its first record is at most one above the stored sequence; a whole journal starts at
+        // record 1 and always qualifies). A live game stores 0 until its first batch (record 1 is the
+        // `Start` that `start_game` already wrote), so 0 counts as 1.
+        let continues = |first: &JournalRecord| {
+            i64::try_from(first.seq).is_ok_and(|s| s <= before.max(1).saturating_add(1))
+        };
+        if continuity == Continuity::Required && records.first().is_some_and(|f| !continues(f)) {
+            return Err(StoreError::JournalGap { game });
+        }
         // D-87: a `GameEnd` with a `Voided` after it in this batch is superseded by the void.
         let void_at = records
             .iter()
@@ -813,7 +835,13 @@ mod tests {
             }),
         };
         let begun = Instant::now();
-        let result = apply_records(&mut conn, game_id(), &[record], &path);
+        let result = apply_records(
+            &mut conn,
+            game_id(),
+            &[record],
+            &path,
+            Continuity::Unchecked,
+        );
         let waited = begun.elapsed();
         assert!(matches!(result, Err(StoreError::Busy)), "{result:?}");
         assert!(waited >= Duration::from_millis(90), "{waited:?}");
@@ -831,13 +859,20 @@ mod tests {
     fn the_busy_timeout_is_restored_after_a_success_too() {
         let dir = TempDir::new().unwrap();
         let (mut conn, path) = world(&dir);
-        apply_records(&mut conn, game_id(), &[], &path).unwrap();
+        apply_records(&mut conn, game_id(), &[], &path, Continuity::Unchecked).unwrap();
         let record = JournalRecord {
             seq: 10,
             wall_ms: 1,
             payload: Payload::Pause,
         };
-        apply_records(&mut conn, game_id(), &[record], &path).unwrap();
+        apply_records(
+            &mut conn,
+            game_id(),
+            &[record],
+            &path,
+            Continuity::Unchecked,
+        )
+        .unwrap();
         let timeout: i64 = conn
             .pragma_query_value(None, "busy_timeout", |r| r.get(0))
             .unwrap();
@@ -910,7 +945,7 @@ mod tests {
             }),
         };
         let records = [mv(10, 0), mv(11, 1), mv(12, 2)];
-        apply_records(&mut conn, game_id(), &records, &path).unwrap();
+        apply_records(&mut conn, game_id(), &records, &path, Continuity::Unchecked).unwrap();
         let folded = fold(&records);
         assert_eq!(
             stored(&conn),

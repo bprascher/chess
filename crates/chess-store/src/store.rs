@@ -149,8 +149,9 @@ impl Store {
         .map_err(|_| StoreError::Internal)??;
         let db = data_dir.db_path();
         let reopen_db = db.clone();
-        let applier: Applier =
-            Arc::new(move |conn, game, records| apply::apply_records(conn, game, records, &db));
+        let applier: Applier = Arc::new(move |conn, game, records, continuity| {
+            apply::apply_records(conn, game, records, &db, continuity)
+        });
         let writer = StoreThread::spawn(
             opened.write,
             Box::new(move || open_write_connection(&reopen_db)),

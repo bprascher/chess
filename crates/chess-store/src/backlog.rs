@@ -13,7 +13,10 @@
 //! - A pass stops at the first transient failure (`Busy`, `Unavailable`). The database is shared
 //!   by every game, so one more attempt would only wait for the same lock; with a 100 ms
 //!   `busy_timeout` per attempt that bounds one pass to about 100 ms and the store thread is
-//!   never held for 5 s by an apply (SDD 3.12).
+//!   never held for 5 s by an apply (SDD 3.12). The next pass starts **after** the game that
+//!   failed (round robin), so a head that keeps failing does not starve the games behind it
+//!   (D3RL-04). A head batch that fails transiently on `TRANSIENT_ATTEMPT_CAP` timer passes in a
+//!   row parks its game with `ParkCause::TransientCap` and the pass goes on with the others.
 //! - A batch that fails with any other error **parks** its game, on the first attempt as on a
 //!   retry (D3 ruling 2026-11-24): nothing behind it is applied (order, and no `journal_seq`
 //!   claim over a hole), nothing is dropped, and the game keeps the backlog non-empty so the
@@ -41,6 +44,14 @@ pub(crate) const INITIAL_DELAY_MS: u64 = 100;
 pub(crate) const MAX_DELAY_MS: u64 = 5_000;
 /// A backlog whose oldest batch is this old is reported as `StoreBacklog` (architecture 4.8).
 pub(crate) const STORE_BACKLOG_AFTER_MS: u64 = 30_000;
+
+/// Consecutive transient failures of one game's head batch, on timer passes, after which the game
+/// parks with `ParkCause::TransientCap` (D3RL-04, GATE-111 condition; ESTIMATE, not measured).
+/// With the wait doubling from 0.1 s to 5 s, 50 failed retries are about 3.8 minutes of retrying
+/// (0.2 + 0.4 + 0.8 + 1.6 + 3.2 s, then 45 waits of 5 s). Failures of a forced pass (a
+/// `sync_backlog` call) and of `flush_game` do not count: a caller that asks often must not use
+/// up the allowance.
+pub(crate) const TRANSIENT_ATTEMPT_CAP: u32 = 50;
 
 /// The most batches one game keeps in the backlog (D-145, Addendum N: 256; ESTIMATE, derived by
 /// scaling, not measured: one `Clock` batch per second per live game is about 4 minutes of a
@@ -90,6 +101,11 @@ pub(crate) struct Backlog<T> {
     parked: BTreeMap<Uuid, Parked>,
     delay_ms: u64,
     next_attempt_ms: u64,
+    /// Consecutive transient failures of each game's head batch (timer passes only). An entry
+    /// ends with the head batch (`Done`) or with `unpark`; a parked game's entry is never read.
+    transient: BTreeMap<Uuid, u32>,
+    /// The game that failed transiently last: the next pass starts after it (fairness).
+    after: Option<Uuid>,
 }
 
 impl<T> Backlog<T> {
@@ -99,6 +115,8 @@ impl<T> Backlog<T> {
             parked: BTreeMap::new(),
             delay_ms: INITIAL_DELAY_MS,
             next_attempt_ms: 0,
+            transient: BTreeMap::new(),
+            after: None,
         }
     }
 
@@ -171,6 +189,7 @@ impl<T> Backlog<T> {
     /// game was not parked.
     pub(crate) fn unpark(&mut self, game: &Uuid) -> Option<usize> {
         self.parked.remove(game)?;
+        self.transient.remove(game);
         let dropped = self.queues.remove(game).map_or(0, |queue| queue.len());
         self.reset_when_empty();
         Some(dropped)
@@ -191,6 +210,7 @@ impl<T> Backlog<T> {
             match attempt(game, &entry.item) {
                 Attempt::Done => {
                     self.delay_ms = INITIAL_DELAY_MS;
+                    self.transient.remove(game);
                     if let Some(queue) = self.queues.get_mut(game) {
                         queue.pop_front();
                         if queue.is_empty() {
@@ -242,6 +262,24 @@ impl<T> Backlog<T> {
         self.delay_ms
     }
 
+    /// The games a pass visits, in uuid order starting after the game that failed transiently
+    /// last (round robin: one failing head cannot hold up the others for ever). Parked games are
+    /// left out.
+    fn pass_order(&self) -> Vec<Uuid> {
+        let waiting = self
+            .queues
+            .keys()
+            .filter(|game| !self.parked.contains_key(*game))
+            .copied();
+        match self.after {
+            Some(after) => {
+                let (before, later): (Vec<Uuid>, Vec<Uuid>) = waiting.partition(|g| *g <= after);
+                later.into_iter().chain(before).collect()
+            }
+            None => waiting.collect(),
+        }
+    }
+
     /// One pass over the games. Without `force` nothing happens before the timer is due; `force`
     /// (a `sync_backlog` call) tries now and leaves the timer alone when it fails. `attempt`
     /// applies one batch; `now` reads the monotonic clock (again after each attempt, because an
@@ -255,17 +293,12 @@ impl<T> Backlog<T> {
         if self.queues.is_empty() || (!force && now() < self.next_attempt_ms) {
             return;
         }
-        let games: Vec<Uuid> = self
-            .queues
-            .keys()
-            .filter(|game| !self.parked.contains_key(*game))
-            .copied()
-            .collect();
-        for game in games {
+        for game in self.pass_order() {
             while let Some(entry) = self.queues.get(&game).and_then(VecDeque::front) {
                 match attempt(&game, &entry.item) {
                     Attempt::Done => {
                         self.delay_ms = INITIAL_DELAY_MS;
+                        self.transient.remove(&game);
                         if let Some(queue) = self.queues.get_mut(&game) {
                             queue.pop_front();
                             if queue.is_empty() {
@@ -279,16 +312,27 @@ impl<T> Backlog<T> {
                         break;
                     }
                     Attempt::Transient => {
-                        if !force {
-                            self.delay_ms = self.delay_ms.saturating_mul(2).min(MAX_DELAY_MS);
-                            self.next_attempt_ms = now().saturating_add(self.delay_ms);
+                        // The next pass starts after this game, so a head that keeps failing
+                        // does not hold up the games behind it (D3RL-04).
+                        self.after = Some(game);
+                        if force {
+                            return;
                         }
+                        let failures = self.transient.entry(game).or_insert(0);
+                        *failures = failures.saturating_add(1);
+                        if *failures >= TRANSIENT_ATTEMPT_CAP {
+                            // The retry does not cure it: park, keep the batch, serve the rest.
+                            self.park(game, ParkCause::TransientCap, now());
+                            break;
+                        }
+                        self.delay_ms = self.delay_ms.saturating_mul(2).min(MAX_DELAY_MS);
+                        self.next_attempt_ms = now().saturating_add(self.delay_ms);
                         return;
                     }
                 }
             }
         }
-        // A parked game is never in `games`. An empty backlog resets.
+        // A parked game is never visited. An empty backlog resets.
         self.reset_when_empty();
     }
 
@@ -412,7 +456,9 @@ mod tests {
         rig.now.set(10_000);
         rig.pass(false, |_, _| Attempt::Done);
         let order: Vec<(u128, u32)> = rig.calls.iter().map(|c| (c.1, c.2)).collect();
-        assert_eq!(order, vec![(1, 10), (1, 11), (1, 12), (2, 20), (3, 30)]);
+        // The pass after a transient failure of game 1 starts after game 1 (D3RL-04, round
+        // robin); the order inside each game is unchanged.
+        assert_eq!(order, vec![(2, 20), (3, 30), (1, 10), (1, 11), (1, 12)]);
         assert!(rig.backlog.is_empty());
     }
 
@@ -622,5 +668,278 @@ mod tests {
         let nothing = backlog.flush_game(&game(9), 8, &mut |_, _| Attempt::Done);
         assert_eq!(nothing, Flush::Drained, "a game with no batch is drained");
         assert_eq!(backlog.len(), 1);
+    }
+    // ---- GATE-111 conditions (2026-11-27): D3RL-04 retry cap, FIND-D3RL-05 R29 ----
+
+    /// Runs `n` timer passes that each fail transiently for `fails`, moving the clock to the
+    /// moment the timer is due.
+    fn timer_passes(rig: &mut Rig, n: u32, answer: impl Fn(u128) -> Attempt) {
+        for _ in 0..n {
+            let due = rig
+                .backlog
+                .wait_ms(rig.now.get())
+                .expect("a game is retrying");
+            rig.now.set(rig.now.get() + due);
+            rig.pass(false, |g, _| answer(g));
+        }
+    }
+
+    /// D3RL-04: a head batch that fails transiently on `TRANSIENT_ATTEMPT_CAP` timer passes in a
+    /// row parks its game with `TransientCap`; one pass fewer does not. Nothing is dropped.
+    #[test]
+    fn a_head_batch_that_stays_transient_parks_its_game_at_the_cap() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 7, 0);
+        rig.backlog.push(game(1), 8, 0);
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 1, |_| Attempt::Transient);
+        assert!(
+            !rig.backlog.is_parked(&game(1)),
+            "one failure short of the cap"
+        );
+        assert!(
+            rig.backlog.wait_ms(rig.now.get()).is_some(),
+            "still retrying"
+        );
+        timer_passes(&mut rig, 1, |_| Attempt::Transient);
+        assert!(rig.backlog.is_parked(&game(1)));
+        assert_eq!(
+            rig.backlog.parked_games(rig.now.get())[0].1,
+            ParkCause::TransientCap
+        );
+        assert_eq!(rig.backlog.len_of(&game(1)), 2, "nothing is dropped");
+        assert_eq!(
+            rig.backlog.wait_ms(rig.now.get()),
+            None,
+            "no timer for a parked game"
+        );
+        assert_eq!(
+            rig.calls.len(),
+            usize::try_from(TRANSIENT_ATTEMPT_CAP).unwrap(),
+            "exactly the cap, no attempt after parking"
+        );
+        // A later pass does not touch it.
+        rig.calls.clear();
+        rig.now.set(rig.now.get() + 60_000);
+        rig.pass(true, |_, _| Attempt::Done);
+        assert!(rig.calls.is_empty());
+    }
+
+    /// The count is of consecutive failures of the head batch: an applied batch starts it again.
+    #[test]
+    fn an_applied_head_batch_resets_the_transient_count() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 7, 0);
+        rig.backlog.push(game(1), 8, 0);
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 1, |_| Attempt::Transient);
+        // Batch 7 applies, batch 8 (the new head) is busy once: its count is 1, not 50.
+        rig.now.set(rig.now.get() + 10_000);
+        let mut first = true;
+        rig.pass(false, |_, _| {
+            if std::mem::take(&mut first) {
+                Attempt::Done
+            } else {
+                Attempt::Transient
+            }
+        });
+        assert!(!rig.backlog.is_parked(&game(1)), "the count restarted");
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 2, |_| Attempt::Transient);
+        assert!(
+            !rig.backlog.is_parked(&game(1)),
+            "49 failures of the new head, not 50"
+        );
+        timer_passes(&mut rig, 1, |_| Attempt::Transient);
+        assert!(rig.backlog.is_parked(&game(1)));
+    }
+
+    /// Failures of a forced pass (a `sync_backlog` waiter) and of `flush_game` are not counted.
+    #[test]
+    fn forced_passes_and_flushes_do_not_use_up_the_transient_allowance() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 7, 0);
+        for _ in 0..(3 * TRANSIENT_ATTEMPT_CAP) {
+            rig.pass(true, |_, _| Attempt::Transient);
+            let outcome = rig
+                .backlog
+                .flush_game(&game(1), 0, &mut |_, _| Attempt::Transient);
+            assert_eq!(outcome, Flush::Transient);
+        }
+        assert!(!rig.backlog.is_parked(&game(1)));
+        // One timer pass is the first counted failure.
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 1, |_| Attempt::Transient);
+        assert!(!rig.backlog.is_parked(&game(1)));
+    }
+
+    /// `unpark` forgets the count: the next life of the game gets the whole allowance.
+    #[test]
+    fn unpark_clears_the_transient_count() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 7, 0);
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP, |_| Attempt::Transient);
+        assert_eq!(rig.backlog.unpark(&game(1)), Some(1));
+        rig.backlog.push(game(1), 7, rig.now.get());
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 1, |_| Attempt::Transient);
+        assert!(!rig.backlog.is_parked(&game(1)));
+    }
+
+    /// A permanent failure forgets the count as well (the game parks for the other cause).
+    #[test]
+    fn a_permanent_failure_clears_the_transient_count() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 7, 0);
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 1, |_| Attempt::Transient);
+        timer_passes(&mut rig, 1, |_| Attempt::Permanent(ParkCause::Corrupt));
+        assert_eq!(
+            rig.backlog.parked_games(rig.now.get())[0].1,
+            ParkCause::Corrupt,
+            "the cause of the batch, not the cap"
+        );
+        assert_eq!(rig.backlog.unpark(&game(1)), Some(1));
+        rig.backlog.push(game(1), 7, rig.now.get());
+        timer_passes(&mut rig, 1, |_| Attempt::Transient);
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 2, |_| Attempt::Transient);
+        assert!(!rig.backlog.is_parked(&game(1)), "49 in the new life");
+    }
+
+    /// FIND-D3RL-04: a game whose head batch keeps failing does not starve the games after it in
+    /// uuid order. The pass still makes one attempt on a busy database, and the next pass starts
+    /// after the game that failed.
+    #[test]
+    fn a_failing_head_does_not_starve_the_games_behind_it() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 10, 0);
+        rig.backlog.push(game(2), 20, 0);
+        rig.backlog.push(game(3), 30, 0);
+        let answer = |g: u128| {
+            if g == 1 {
+                Attempt::Transient
+            } else {
+                Attempt::Done
+            }
+        };
+        timer_passes(&mut rig, 1, answer);
+        assert_eq!(
+            rig.calls,
+            vec![(100, 1, 10)],
+            "one attempt on a failing pass"
+        );
+        timer_passes(&mut rig, 1, answer);
+        let tried: Vec<(u128, u32)> = rig.calls.iter().skip(1).map(|c| (c.1, c.2)).collect();
+        assert_eq!(tried, vec![(2, 20), (3, 30), (1, 10)]);
+        assert!(!rig.backlog.has_game(&game(2)) && !rig.backlog.has_game(&game(3)));
+        assert!(rig.backlog.has_game(&game(1)));
+    }
+
+    /// Starvation through the cap: the failing game parks, the others are served all along.
+    #[test]
+    fn a_game_that_reaches_the_cap_parks_and_the_others_drain() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 10, 0);
+        for n in 0..5 {
+            rig.backlog.push(game(2), 20 + n, 0);
+        }
+        let answer = |g: u128| {
+            if g == 1 {
+                Attempt::Transient
+            } else {
+                Attempt::Done
+            }
+        };
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP, answer);
+        assert!(
+            !rig.backlog.has_game(&game(2)),
+            "game 2 drained in the second pass"
+        );
+        assert!(rig.backlog.is_parked(&game(1)));
+        assert!(rig.backlog.wait_ms(rig.now.get()).is_none());
+    }
+
+    /// FIND-D3RL-05, mutant R29: a batch that `flush_game` applies sets the wait back to 0.1 s
+    /// (as a pass that applies something does).
+    #[test]
+    fn a_flush_that_applies_something_resets_the_delay() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 1, 0);
+        rig.backlog.push(game(2), 2, 0);
+        timer_passes(&mut rig, 4, |_| Attempt::Transient);
+        assert_eq!(rig.backlog.delay_ms(), 1_600);
+        let outcome = rig
+            .backlog
+            .flush_game(&game(2), 5_000, &mut |_, _| Attempt::Done);
+        assert_eq!(outcome, Flush::Drained);
+        assert_eq!(rig.backlog.delay_ms(), INITIAL_DELAY_MS);
+        assert!(
+            rig.backlog.has_game(&game(1)),
+            "game 1 still waits, so no reset by emptiness"
+        );
+    }
+    /// The cap is 50 retries (ESTIMATE, D3RL-04): the symbolic tests above would follow any value.
+    #[test]
+    fn the_transient_cap_is_50_retries() {
+        assert_eq!(TRANSIENT_ATTEMPT_CAP, 50);
+    }
+
+    /// A game parked for another reason with failures counted (here `QueueFull`, set by the
+    /// thread) starts its next life with a clean count after `unpark`.
+    #[test]
+    fn unpark_of_a_game_parked_with_a_count_gives_the_next_life_the_whole_allowance() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 7, 0);
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 1, |_| Attempt::Transient);
+        rig.backlog
+            .park(game(1), ParkCause::QueueFull, rig.now.get());
+        assert_eq!(rig.backlog.unpark(&game(1)), Some(1));
+        rig.backlog.push(game(1), 7, rig.now.get());
+        timer_passes(&mut rig, 1, |_| Attempt::Transient);
+        assert!(
+            !rig.backlog.is_parked(&game(1)),
+            "one failure in the new life, not the 50th"
+        );
+    }
+
+    /// A batch that `flush_game` applies ends its count: the next head starts again.
+    #[test]
+    fn a_batch_applied_by_a_flush_resets_the_transient_count_of_the_next_head() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 7, 0);
+        rig.backlog.push(game(1), 8, 0);
+        timer_passes(&mut rig, TRANSIENT_ATTEMPT_CAP - 1, |_| Attempt::Transient);
+        let mut first = true;
+        let outcome = rig.backlog.flush_game(&game(1), 0, &mut |_, _| {
+            if std::mem::take(&mut first) {
+                Attempt::Done
+            } else {
+                Attempt::Transient
+            }
+        });
+        assert_eq!(outcome, Flush::Transient);
+        timer_passes(&mut rig, 1, |_| Attempt::Transient);
+        assert!(!rig.backlog.is_parked(&game(1)), "the new head failed once");
+    }
+
+    /// The pass in which a game reaches the cap and parks goes on with the next game: it is
+    /// served in that pass, not one pass later. Games 1 and 2 fail in turn (one attempt per pass);
+    /// game 1 reaches the cap on pass 99, where game 2 would apply.
+    #[test]
+    fn the_pass_that_parks_a_game_at_the_cap_serves_the_next_game() {
+        let mut rig = Rig::new();
+        rig.backlog.push(game(1), 10, 0);
+        rig.backlog.push(game(2), 20, 0);
+        let last = 2 * TRANSIENT_ATTEMPT_CAP - 1;
+        for pass in 1..=last {
+            let due = rig.backlog.wait_ms(rig.now.get()).unwrap();
+            rig.now.set(rig.now.get() + due);
+            rig.pass(false, |g, _| {
+                if g == 2 && pass == last {
+                    Attempt::Done
+                } else {
+                    Attempt::Transient
+                }
+            });
+        }
+        assert!(rig.backlog.is_parked(&game(1)));
+        assert!(
+            !rig.backlog.has_game(&game(2)),
+            "game 2 applied in the pass that parked game 1"
+        );
     }
 }
