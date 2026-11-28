@@ -185,6 +185,14 @@ pub enum StoreError {
     /// (ESTIMATE bounds, D-145); the batch was not queued and the game is parked. The journal holds it; the next start applies it.
     #[error("the apply backlog is full")]
     BacklogFull,
+    /// A batch for a game whose held queue `Store::unpark_game` dropped does not continue the
+    /// stored journal (D3RL-01, GATE-111 condition): its first record is above the stored
+    /// `journal_seq + 1` and it is not the start of the journal, so applying it would leave a hole
+    /// in the rows under a `journal_seq` that claims the records. Nothing was written, nothing was
+    /// queued and the game is not parked. Pass the whole journal of the game (or everything
+    /// above the stored `journal_seq`) in one `apply_records` call.
+    #[error("the batch does not continue the stored journal of the game")]
+    JournalGap { game: GameId },
 }
 
 impl From<rusqlite::Error> for StoreError {

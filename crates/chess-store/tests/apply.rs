@@ -851,6 +851,191 @@ fn d3_unpark_after_the_cause_is_fixed_applies_the_parked_batch() {
     assert_eq!(block_on(s.backlog_status()).unwrap().pending_batches, 0);
 }
 
+// ----------------------------------------------- GATE-111 conditions 2026-11-27: D3RL-01 REFUSE
+
+/// A batch whose half-null clock pair the table CHECK refuses, as in the park test above.
+fn poisoned(seq: u64, ply: u32) -> Vec<JournalRecord> {
+    let Payload::Move(mut half) = jb::mv(ply) else {
+        panic!()
+    };
+    half.black_ms = None;
+    vec![rec(seq, Payload::Move(half))]
+}
+
+fn plies_of(s: &Store) -> Vec<String> {
+    block_on(s.game_moves(gid(1)))
+        .unwrap()
+        .into_iter()
+        .map(|m| m.uci)
+        .collect()
+}
+
+fn is_gap(out: &Result<ApplyOutcome, StoreError>) -> bool {
+    matches!(out, Err(StoreError::JournalGap { game }) if *game == gid(1))
+}
+
+/// Plies 1 to 3 applied (`journal_seq` 4), a poisoned batch at seq 5 parks the game, `unpark_game`
+/// drops it. This is the repro of FIND-D3RL-01 up to the later batch.
+fn parked_then_unparked() -> (TempDir, Store) {
+    let (d, s) = live();
+    apply(
+        &s,
+        1,
+        vec![rec(2, jb::mv(0)), rec(3, jb::mv(1)), rec(4, jb::mv(2))],
+    )
+    .unwrap();
+    let refused = apply(&s, 1, poisoned(5, 3));
+    assert!(
+        matches!(refused, Err(StoreError::InvariantViolated)),
+        "{refused:?}"
+    );
+    assert_eq!(block_on(s.unpark_game(gid(1))).unwrap(), Some(1));
+    (d, s)
+}
+
+/// FIND-D3RL-01 (rows `[1,2,3,6]`, `journal_seq` 7) must now be impossible: a batch that only
+/// has the later records is refused with `JournalGap`, nothing is written, nothing is queued, the
+/// game is not parked; a batch that continues at `journal_seq + 1` is applied, and the guard is
+/// gone afterwards (the marker is cleared by the success).
+#[test]
+fn d3rl_01_a_later_only_batch_after_unpark_is_refused_and_a_continuing_one_is_applied() {
+    let (d, s) = parked_then_unparked();
+    let before = dump(&raw(d.path()));
+    // The repro: ply 6 and 7 only (seq 6 and 7), stored journal_seq 4.
+    let later = apply(&s, 1, vec![rec(6, jb::mv(4)), rec(7, jb::mv(5))]);
+    assert!(is_gap(&later), "{later:?}");
+    assert_eq!(before, dump(&raw(d.path())), "nothing was written");
+    assert_eq!(plies_of(&s), vec!["u0", "u1", "u2"]);
+    assert_eq!(game(&s, 1).journal_seq, 4);
+    // Refusing is not parking and not queueing: the barrier is met and the park list is empty.
+    let status = block_on(s.backlog_status()).unwrap();
+    assert_eq!((status.pending_batches, status.parked_games), (0, 0));
+    assert!(block_on(s.parked_games()).unwrap().is_empty());
+    block_on(s.sync_backlog(std::time::Duration::from_secs(1))).unwrap();
+    // One record above `journal_seq + 1` is a hole too (first seq 6 when 5 is next).
+    let off_by_one = apply(&s, 1, vec![rec(6, jb::mv(4))]);
+    assert!(is_gap(&off_by_one), "{off_by_one:?}");
+    // The refusal does not change the rule: still required.
+    let again = apply(&s, 1, vec![rec(7, jb::mv(5))]);
+    assert!(is_gap(&again), "{again:?}");
+    // `journal_seq + 1` is accepted (here the repaired record 5, then 6 and 7).
+    let fixed = apply(
+        &s,
+        1,
+        vec![rec(5, jb::mv(3)), rec(6, jb::mv(4)), rec(7, jb::mv(5))],
+    );
+    assert_eq!(fixed.unwrap(), ApplyOutcome::Applied);
+    assert_eq!(plies_of(&s), vec!["u0", "u1", "u2", "u3", "u4", "u5"]);
+    assert_eq!(game(&s, 1).journal_seq, 7);
+    // Marker cleared: the ordinary rule is back, a later batch is not refused again.
+    let free = apply(&s, 1, vec![rec(10, jb::mv(8))]);
+    assert_eq!(free.unwrap(), ApplyOutcome::Applied);
+    assert_eq!(game(&s, 1).journal_seq, 10);
+}
+
+/// A whole journal (from seq 1, the `Start` included) is accepted whatever the stored
+/// `journal_seq`, also when it overlaps what the rows already hold (idempotent).
+#[test]
+fn d3rl_01_a_whole_journal_from_seq_1_is_accepted_after_unpark() {
+    let (d, s) = parked_then_unparked();
+    let out = apply(
+        &s,
+        1,
+        vec![
+            rec(1, jb::start(1)),
+            rec(2, jb::mv(0)),
+            rec(3, jb::mv(1)),
+            rec(4, jb::mv(2)),
+            rec(5, jb::mv(3)),
+            rec(6, jb::mv(4)),
+        ],
+    );
+    assert_eq!(out.unwrap(), ApplyOutcome::Applied);
+    assert_eq!(plies_of(&s).len(), 5);
+    assert_eq!(game(&s, 1).journal_seq, 6);
+    // Marker cleared by the success.
+    let free = apply(&s, 1, vec![rec(9, jb::mv(7))]);
+    assert_eq!(free.unwrap(), ApplyOutcome::Applied);
+    drop(d);
+}
+
+/// A live game has `journal_seq` 0 until its first batch (the `Start` is seq 1 and `start_game`
+/// wrote it): when that first batch is the one that parks, the whole journal without the `Start`
+/// (first seq 2) continues the stored state and is accepted; seq 3 alone would skip record 2.
+#[test]
+fn d3rl_01_before_any_batch_applied_the_journal_continues_at_seq_2() {
+    let (_d, s) = live();
+    let refused = apply(&s, 1, poisoned(2, 0));
+    assert!(
+        matches!(refused, Err(StoreError::InvariantViolated)),
+        "{refused:?}"
+    );
+    assert_eq!(game(&s, 1).journal_seq, 0);
+    assert_eq!(block_on(s.unpark_game(gid(1))).unwrap(), Some(1));
+    let skip = apply(&s, 1, vec![rec(3, jb::mv(1))]);
+    assert!(is_gap(&skip), "{skip:?}");
+    let whole = apply(&s, 1, vec![rec(2, jb::mv(0)), rec(3, jb::mv(1))]);
+    assert_eq!(whole.unwrap(), ApplyOutcome::Applied);
+    assert_eq!(game(&s, 1).journal_seq, 3);
+}
+
+/// The guard is per game and only after `unpark_game`: another game, and a game that was never
+/// parked, take a later-only batch as before (the ordinary contract of `apply_records`).
+#[test]
+fn d3rl_01_the_guard_belongs_to_the_unparked_game_only() {
+    let (_d, s) = parked_then_unparked();
+    block_on(s.start_game(new_game(
+        2,
+        pid(10),
+        pid(11),
+        Matchup::ComputerComputer,
+        Mode::Strict,
+    )))
+    .unwrap();
+    let other = apply(&s, 2, vec![rec(5, jb::mv(3))]);
+    assert_eq!(other.unwrap(), ApplyOutcome::Applied);
+    let mine = apply(&s, 1, vec![rec(9, jb::mv(7))]);
+    assert!(is_gap(&mine), "{mine:?}");
+}
+
+/// A refusal because of the guard comes before any write of the batch, also of a `Start`.
+#[test]
+fn d3rl_01_a_refused_gap_batch_with_a_terminal_record_changes_nothing() {
+    let (d, s) = parked_then_unparked();
+    let before = dump(&raw(d.path()));
+    let out = apply(&s, 1, vec![rec(8, game_end(false))]);
+    assert!(is_gap(&out), "{out:?}");
+    assert_eq!(before, dump(&raw(d.path())));
+    assert_eq!(game(&s, 1).status, GameStatus::InProgress);
+}
+
+// --------------------------------------------- GATE-111 conditions 2026-11-27: R17 (FIND-D3RL-05)
+
+/// R17: a second `Start` in a batch that names another game is refused (the first one is checked
+/// by `ensure_start`, the later ones by `apply_one`), and one that names this game is a no-op.
+#[test]
+fn r17_a_second_start_that_names_another_game_is_refused_and_writes_nothing() {
+    let (d, s) = live();
+    let before = dump(&raw(d.path()));
+    let out = apply(&s, 1, vec![rec(1, jb::start(1)), rec(2, jb::start(7))]);
+    assert!(matches!(out, Err(StoreError::InvariantViolated)), "{out:?}");
+    assert_eq!(
+        before,
+        dump(&raw(d.path())),
+        "the whole batch is rolled back"
+    );
+    assert!(
+        block_on(s.get_game(gid(7))).is_err(),
+        "no game 7 was created"
+    );
+    // The same batch with the second `Start` naming this game applies (a fresh store: the
+    // refusal above parked game 1).
+    let (_d2, s) = live();
+    let ok = apply(&s, 1, vec![rec(1, jb::start(1)), rec(2, jb::start(1))]);
+    assert_eq!(ok.unwrap(), ApplyOutcome::Applied);
+    assert_eq!(game(&s, 1).journal_seq, 2);
+}
+
 /// All of a batch or none of it: the last record fails, the earlier records leave no row.
 #[test]
 fn a_batch_is_atomic() {

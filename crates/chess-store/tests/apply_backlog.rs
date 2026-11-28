@@ -313,6 +313,37 @@ fn sync_backlog_is_busy_at_its_timeout_while_the_lock_is_held_and_ok_after() {
     assert_eq!(plies(&s).len(), 1);
 }
 
+/// FIND-D3RL-03 (GATE-111 condition, cheap part): `sync_backlog(timeout)` under a foreign lock
+/// returns about one 100 ms attempt after `timeout`, not several (the review measured 361 ms for a
+/// 50 ms timeout and 671 ms for 400 ms). The deadline counts from the call, and the call's own
+/// pass is not followed by a second one in the same breath. Real clock, hence a bound of
+/// `timeout + 200 ms` (two attempts; 300 ms for the longer window) rather than an equality.
+#[test]
+fn sync_backlog_returns_within_one_attempt_of_its_timeout_under_a_lock() {
+    let (d, s) = live();
+    let other = raw(d.path());
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    block_on(s.apply_records(gid(1), vec![rec(2, jb::mv(0))])).unwrap();
+    // (timeout, allowed overshoot): a pass under a lock takes 100 ms, and a timer pass and a
+    // forced pass can both fall inside a longer window.
+    for (timeout_ms, slack_ms) in [(50u64, 200u64), (400, 300)] {
+        let begun = Instant::now();
+        let out = sync(&s, Duration::from_millis(timeout_ms));
+        let waited = begun.elapsed();
+        assert!(matches!(out, Err(StoreError::Busy)), "{out:?}");
+        assert!(
+            waited <= Duration::from_millis(timeout_ms + slack_ms),
+            "timeout {timeout_ms} ms, returned after {waited:?}"
+        );
+        assert!(
+            waited >= Duration::from_millis(timeout_ms),
+            "never before the timeout: {waited:?}"
+        );
+    }
+    other.execute_batch("ROLLBACK").unwrap();
+    sync(&s, Duration::from_secs(10)).unwrap();
+}
+
 /// With nothing waiting `sync_backlog` returns at once, also with a zero timeout.
 #[test]
 fn sync_backlog_with_an_empty_backlog_returns_at_once() {

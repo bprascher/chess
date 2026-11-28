@@ -15,6 +15,7 @@
 //! monotonic clock that a test moves by hand is noticed within that time; with nothing pending
 //! the thread blocks on the channel.
 
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -30,13 +31,17 @@ use crate::api::{ApplyOutcome, BacklogStatus, ParkCause, ParkedGame};
 use crate::backlog::{Attempt, Backlog, Flush, MAX_BATCHES_PER_GAME, MAX_PENDING_BATCHES};
 use crate::error::{StoreError, UnavailableCause};
 use crate::journal::JournalRecord;
+use crate::repo::apply::Continuity;
 
 type Job = Box<dyn FnOnce(Result<&mut Connection, StoreError>) + Send>;
 type Reopen = Box<dyn Fn() -> Result<Connection, StoreError> + Send>;
 
 /// One attempt to apply a batch (`repo::apply::apply_records`, handed in by `Store`).
-pub(crate) type Applier =
-    Arc<dyn Fn(&mut Connection, GameId, &[JournalRecord]) -> Result<(), StoreError> + Send + Sync>;
+pub(crate) type Applier = Arc<
+    dyn Fn(&mut Connection, GameId, &[JournalRecord], Continuity) -> Result<(), StoreError>
+        + Send
+        + Sync,
+>;
 
 /// Monotonic milliseconds. The default counts from the start of the thread; a test injects its
 /// own (`StoreOptions::with_monotonic_clock`, feature `test-support`).
@@ -139,6 +144,7 @@ impl StoreThread {
                     waiters: Vec::new(),
                     applier,
                     clock,
+                    must_continue: BTreeSet::new(),
                 }
                 .run(&receiver);
             })
@@ -198,7 +204,8 @@ impl StoreThread {
     }
 
     /// Releases a parked game and drops its held queue; the number of batches dropped, `None`
-    /// when it was not parked.
+    /// when it was not parked. The next batch of the game must then continue the stored journal
+    /// (`StoreError::JournalGap` otherwise, D3RL-01).
     pub(crate) async fn unpark(&self, game: GameId) -> Result<Option<usize>, StoreError> {
         let (reply, answer) = oneshot::channel();
         self.send(Command::Unpark { game, reply })?;
@@ -309,6 +316,10 @@ struct Worker {
     waiters: Vec<Waiter>,
     applier: Applier,
     clock: MonotonicClock,
+    /// Games whose held queue `unpark_game` dropped and that have not applied a batch since: the
+    /// next batch must continue the stored journal (D3RL-01, `Continuity::Required`). In memory:
+    /// after a restart the next start reconciles from the journal.
+    must_continue: BTreeSet<Uuid>,
 }
 
 impl Worker {
@@ -317,18 +328,32 @@ impl Worker {
     }
 
     /// One attempt of one batch, on the connection, with the panic rule.
+    ///
+    /// A game in `must_continue` is attempted with `Continuity::Required`; the first attempt that
+    /// commits takes it out of the set.
     fn attempt(
         slot: &mut Slot,
         applier: &Applier,
+        must_continue: &mut BTreeSet<Uuid>,
         game: &Uuid,
         records: &[JournalRecord],
     ) -> Result<(), StoreError> {
-        let game = GameId::from_uuid(*game);
-        slot.run(|conn| match conn {
-            Ok(conn) => applier(conn, game, records),
-            Err(error) => Err(error),
-        })
-        .unwrap_or(Err(StoreError::Internal))
+        let mode = if must_continue.contains(game) {
+            Continuity::Required
+        } else {
+            Continuity::Unchecked
+        };
+        let id = GameId::from_uuid(*game);
+        let result = slot
+            .run(|conn| match conn {
+                Ok(conn) => applier(conn, id, records, mode),
+                Err(error) => Err(error),
+            })
+            .unwrap_or(Err(StoreError::Internal));
+        if result.is_ok() {
+            must_continue.remove(game);
+        }
+        result
     }
 
     fn pass(&mut self, force: bool) {
@@ -337,10 +362,11 @@ impl Worker {
             backlog,
             applier,
             clock,
+            must_continue,
             ..
         } = self;
         backlog.pass(force, &|| clock(), &mut |game, records| {
-            let result = Worker::attempt(slot, applier, game, records);
+            let result = Worker::attempt(slot, applier, must_continue, game, records);
             if let Err(error) = &result {
                 tracing::debug!(?error, "apply attempt from the backlog did not commit");
             }
@@ -393,10 +419,11 @@ impl Worker {
                 slot,
                 backlog,
                 applier,
+                must_continue,
                 ..
             } = self;
             let outcome = backlog.flush_game(&game.as_uuid(), now, &mut |key, records| {
-                classify(&Worker::attempt(slot, applier, key, records))
+                classify(&Worker::attempt(slot, applier, must_continue, key, records))
             });
             match outcome {
                 Flush::Drained => {}
@@ -438,7 +465,14 @@ impl Worker {
                 Err(error) => job(Err(error)),
             },
             Command::Unpark { game, reply } => {
-                let _ = reply.send(self.backlog.unpark(&game.as_uuid()));
+                let key = game.as_uuid();
+                let dropped = self.backlog.unpark(&key);
+                if dropped.is_some() {
+                    // The held batches are gone: only a batch that continues the stored journal
+                    // may follow (D3RL-01).
+                    self.must_continue.insert(key);
+                }
+                let _ = reply.send(dropped);
             }
             Command::Parked { reply } => {
                 let now = self.now();
@@ -460,12 +494,16 @@ impl Worker {
                 let _ = reply.send(self.waiters.len());
             }
             Command::Sync { timeout, reply } => {
+                // FIND-D3RL-03: the deadline counts from the call, not from the end of its own
+                // pass (a pass under a lock takes its 100 ms), and the next forced pass is an
+                // interval after that pass, so the call does not run a second one at once.
+                let called = self.now();
                 self.pass(true);
                 let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
                 let now = self.now();
                 let every_ms = (timeout_ms / 4).max(POLL_MS);
                 self.waiters.push(Waiter {
-                    deadline_ms: now.saturating_add(timeout_ms),
+                    deadline_ms: called.saturating_add(timeout_ms),
                     next_try_ms: now.saturating_add(every_ms),
                     every_ms,
                     reply,
@@ -495,8 +533,11 @@ impl Worker {
             return Err(StoreError::GameParked { game });
         }
         // Order: behind an earlier batch of the game. Load: while some game waits for a retry
-        // the database is believed busy, so this batch waits too instead of costing an attempt.
-        if self.backlog.has_game(&key) || self.backlog.has_retrying() {
+        // the database is believed busy, so this batch waits too instead of costing an attempt;
+        // not for a game that must continue the stored journal, whose batch has to be checked
+        // against the database now (D3RL-01).
+        let checked = self.must_continue.contains(&key);
+        if self.backlog.has_game(&key) || (self.backlog.has_retrying() && !checked) {
             let now = self.now();
             if self.backlog.len_of(&key) >= MAX_BATCHES_PER_GAME
                 || self.backlog.len() >= MAX_PENDING_BATCHES
@@ -509,7 +550,18 @@ impl Worker {
             self.backlog.push(key, records, now);
             return Ok(ApplyOutcome::Queued);
         }
-        let result = Worker::attempt(&mut self.slot, &self.applier, &key, &records);
+        let result = Worker::attempt(
+            &mut self.slot,
+            &self.applier,
+            &mut self.must_continue,
+            &key,
+            &records,
+        );
+        // A batch that does not continue the stored journal is refused and forgotten: nothing was
+        // written, the game is not parked and the requirement stays (D3RL-01).
+        if matches!(result, Err(StoreError::JournalGap { .. })) {
+            return result.map(|()| ApplyOutcome::Applied);
+        }
         match classify(&result) {
             Attempt::Done => Ok(ApplyOutcome::Applied),
             Attempt::Transient => {
@@ -563,6 +615,7 @@ mod tests {
     use std::task::{Context, Waker};
 
     use super::*;
+    use crate::backlog::TRANSIENT_ATTEMPT_CAP;
 
     /// FIND-D3R-11: every test call has an outer real-time limit, so a regression in the timer
     /// or the sync code fails the test instead of hanging CI. The injected clock is frozen in
@@ -582,7 +635,7 @@ mod tests {
     }
 
     fn spawn_plain(conn: Connection, reopen: Reopen) -> Result<StoreThread, StoreError> {
-        StoreThread::spawn(conn, reopen, Arc::new(|_, _, _| Ok(())), instant_clock())
+        StoreThread::spawn(conn, reopen, Arc::new(|_, _, _, _| Ok(())), instant_clock())
     }
 
     fn memory() -> Result<Connection, StoreError> {
@@ -689,7 +742,16 @@ mod tests {
         now: Arc<AtomicU64>,
         calls: Arc<Mutex<Vec<(u64, u128, u64)>>>,
         script: Arc<Mutex<Vec<Result<(), StoreError>>>>,
+        /// The `Continuity` each attempt was made with, in order.
+        continuity: Arc<Mutex<Vec<Continuity>>>,
+        /// Clock milliseconds that every attempt takes (a lock wait on the injected clock).
+        step: Arc<AtomicU64>,
+        /// A game in this map answers with the function instead of the script (a failing hook).
+        rules: Rules,
     }
+
+    /// Per game, a function that answers instead of the script (a failing apply hook).
+    type Rules = Arc<Mutex<std::collections::BTreeMap<u128, fn() -> Result<(), StoreError>>>>;
 
     fn record(seq: u64) -> JournalRecord {
         JournalRecord {
@@ -710,13 +772,23 @@ mod tests {
             let now = Arc::new(AtomicU64::new(0));
             let calls: Arc<Mutex<Vec<(u64, u128, u64)>>> = Arc::default();
             let script = Arc::new(Mutex::new(script));
+            let continuity: Arc<Mutex<Vec<Continuity>>> = Arc::default();
+            let step = Arc::new(AtomicU64::new(0));
+            let spent = Arc::clone(&step);
+            let rules: Rules = Arc::default();
             let (clock, log, answers) = (Arc::clone(&now), Arc::clone(&calls), Arc::clone(&script));
-            let applier: Applier = Arc::new(move |_, game, records| {
+            let (flags, by_game) = (Arc::clone(&continuity), Arc::clone(&rules));
+            let applier: Applier = Arc::new(move |_, game, records, mode| {
                 let at = clock.load(Ordering::SeqCst);
                 let seq = records.first().map_or(0, |r| r.seq);
                 log.lock()
                     .unwrap()
                     .push((at, game.as_uuid().as_u128(), seq));
+                flags.lock().unwrap().push(mode);
+                clock.fetch_add(spent.load(Ordering::SeqCst), Ordering::SeqCst);
+                if let Some(rule) = by_game.lock().unwrap().get(&game.as_uuid().as_u128()) {
+                    return rule();
+                }
                 let mut answers = answers.lock().unwrap();
                 if answers.is_empty() {
                     Ok(())
@@ -737,11 +809,18 @@ mod tests {
                 now,
                 calls,
                 script,
+                continuity,
+                step,
+                rules,
             }
         }
 
         fn set(&self, ms: u64) {
             self.now.store(ms, Ordering::SeqCst);
+        }
+
+        fn attempts_of(&self, game: u128) -> usize {
+            self.attempts().iter().filter(|c| c.1 == game).count()
         }
 
         fn attempts(&self) -> Vec<(u64, u128, u64)> {
@@ -754,12 +833,31 @@ mod tests {
             self.wait_for_within(n, Duration::from_secs(5));
         }
 
+        /// Returns when the store thread has finished the pass that made the last attempt: an
+        /// attempt is logged at its start, and the thread reads the clock for the next due time
+        /// after it, so a test that moved the clock at once could move it inside the attempt (a
+        /// race of the test, not of the code). `status` is answered after the pass.
+        fn settle(&self) {
+            block_on(self.thread.status()).unwrap();
+        }
+
+        /// Waits until `n` attempts were made for `game`.
+        fn wait_for_within_game(&self, game: u128, n: usize, limit: Duration) {
+            let begun = std::time::Instant::now();
+            while self.attempts_of(game) < n {
+                assert!(begun.elapsed() < limit, "{:?}", self.attempts());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.settle();
+        }
+
         fn wait_for_within(&self, n: usize, limit: Duration) {
             let begun = std::time::Instant::now();
             while self.attempts().len() < n {
                 assert!(begun.elapsed() < limit, "{:?}", self.attempts());
                 std::thread::sleep(Duration::from_millis(5));
             }
+            self.settle();
         }
     }
 
@@ -1205,7 +1303,7 @@ mod tests {
     /// not take the thread down.
     #[test]
     fn a_panic_in_an_attempt_is_internal_and_the_thread_survives() {
-        let applier: Applier = Arc::new(|_, _, _| panic!("boom"));
+        let applier: Applier = Arc::new(|_, _, _, _| panic!("boom"));
         let thread = StoreThread::spawn(
             memory().unwrap(),
             Box::new(memory),
@@ -1216,5 +1314,308 @@ mod tests {
         let first = block_on(thread.apply(game(1), vec![record(1)]));
         assert!(matches!(first, Err(StoreError::Internal)), "{first:?}");
         block_on(thread.run(|c| Ok(c.execute_batch("CREATE TABLE t (x)")?))).unwrap();
+    }
+    // ---- GATE-111 conditions (2026-11-27) ----
+
+    fn gap() -> Result<(), StoreError> {
+        Err(StoreError::JournalGap { game: game(1) })
+    }
+
+    fn modes(rig: &Rig) -> Vec<Continuity> {
+        rig.continuity.lock().unwrap().clone()
+    }
+
+    /// Parks game 1 with a refused batch and unparks it (the way into D3RL-01).
+    fn unparked_game_one(rig: &Rig) {
+        let first = block_on(rig.thread.apply(game(1), vec![record(1)]));
+        assert!(
+            matches!(first, Err(StoreError::InvariantViolated)),
+            "{first:?}"
+        );
+        assert_eq!(block_on(rig.thread.unpark(game(1))).unwrap(), Some(1));
+    }
+
+    /// D3RL-01: `unpark` makes the next attempt for the game require continuity; the attempt that
+    /// applies clears it; other games are never asked for it.
+    #[test]
+    fn unpark_makes_the_next_attempt_require_continuity_until_one_applies() {
+        let rig = Rig::new(vec![Err(StoreError::InvariantViolated)]);
+        unparked_game_one(&rig);
+        assert_eq!(
+            block_on(rig.thread.apply(game(2), vec![record(9)])).unwrap(),
+            ApplyOutcome::Applied
+        );
+        assert_eq!(
+            block_on(rig.thread.apply(game(1), vec![record(2)])).unwrap(),
+            ApplyOutcome::Applied
+        );
+        assert_eq!(
+            block_on(rig.thread.apply(game(1), vec![record(3)])).unwrap(),
+            ApplyOutcome::Applied
+        );
+        assert_eq!(
+            modes(&rig),
+            vec![
+                Continuity::Unchecked, // the batch that parked
+                Continuity::Unchecked, // game 2
+                Continuity::Required,  // game 1 after unpark
+                Continuity::Unchecked, // cleared by the success
+            ]
+        );
+    }
+
+    /// A refused gap is not a park and not a queue entry, and the requirement stays until a batch
+    /// applies.
+    #[test]
+    fn a_gap_refusal_neither_parks_nor_queues_and_keeps_the_requirement() {
+        let rig = Rig::new(vec![Err(StoreError::InvariantViolated)]);
+        unparked_game_one(&rig);
+        rig.rules.lock().unwrap().insert(1, gap);
+        for seq in [5, 6] {
+            let out = block_on(rig.thread.apply(game(1), vec![record(seq)]));
+            assert!(
+                matches!(out, Err(StoreError::JournalGap { game: g }) if g == game(1)),
+                "{out:?}"
+            );
+        }
+        let status = block_on(rig.thread.status()).unwrap();
+        assert_eq!((status.pending_batches, status.parked_games), (0, 0));
+        assert!(block_on(rig.thread.parked()).unwrap().is_empty());
+        block_on(rig.thread.sync(Duration::from_secs(1))).unwrap();
+        rig.rules.lock().unwrap().clear();
+        assert_eq!(
+            block_on(rig.thread.apply(game(1), vec![record(1)])).unwrap(),
+            ApplyOutcome::Applied
+        );
+        assert_eq!(
+            modes(&rig),
+            vec![
+                Continuity::Unchecked,
+                Continuity::Required,
+                Continuity::Required,
+                Continuity::Required,
+            ]
+        );
+        block_on(rig.thread.apply(game(1), vec![record(2)])).unwrap();
+        assert_eq!(modes(&rig).last(), Some(&Continuity::Unchecked));
+    }
+
+    /// The load rule (queue behind a retrying game) does not apply to a game that must be checked:
+    /// the check needs the database, and a queued batch would be applied without it.
+    #[test]
+    fn a_game_that_must_continue_is_attempted_even_while_another_game_retries() {
+        let rig = Rig::new(vec![Err(StoreError::InvariantViolated)]);
+        unparked_game_one(&rig);
+        rig.script.lock().unwrap().push(busy());
+        assert_eq!(
+            block_on(rig.thread.apply(game(2), vec![record(9)])).unwrap(),
+            ApplyOutcome::Queued
+        );
+        let before = rig.attempts().len();
+        assert_eq!(
+            block_on(rig.thread.apply(game(1), vec![record(2)])).unwrap(),
+            ApplyOutcome::Applied,
+            "attempted at once, not queued behind game 2"
+        );
+        assert_eq!(rig.attempts().len(), before + 1);
+        assert_eq!(modes(&rig).last(), Some(&Continuity::Required));
+    }
+
+    /// A batch of a marked game that meets a busy database is queued; its retries carry the
+    /// requirement; a retry that finds a gap parks the game (the batch was refused for good).
+    #[test]
+    fn a_queued_batch_of_a_game_that_must_continue_keeps_the_requirement_on_retry() {
+        let rig = Rig::new(vec![Err(StoreError::InvariantViolated)]);
+        unparked_game_one(&rig);
+        rig.script.lock().unwrap().push(busy());
+        assert_eq!(
+            block_on(rig.thread.apply(game(1), vec![record(2)])).unwrap(),
+            ApplyOutcome::Queued
+        );
+        rig.rules.lock().unwrap().insert(1, gap);
+        rig.set(100);
+        rig.wait_for(3);
+        let parked = block_on(rig.thread.parked()).unwrap();
+        assert_eq!(
+            (parked[0].game, parked[0].cause, parked[0].pending_batches),
+            (game(1), ParkCause::Other, 1)
+        );
+        assert_eq!(
+            modes(&rig),
+            vec![
+                Continuity::Unchecked,
+                Continuity::Required,
+                Continuity::Required,
+            ]
+        );
+    }
+
+    /// D3RL-04 on the thread, with an injected clock and a failing apply hook: game 1's head
+    /// batch is always busy. Game 2, behind it in uuid order, is served on the second pass; game 1
+    /// parks with `TransientCap` on the `TRANSIENT_ATTEMPT_CAP`th failed retry, is not attempted
+    /// again, refuses new batches, and the barrier names it.
+    #[test]
+    fn a_head_that_stays_busy_is_parked_at_the_cap_and_the_game_behind_it_is_served() {
+        let rig = Rig::new(vec![]);
+        rig.rules.lock().unwrap().insert(1, busy);
+        assert_eq!(
+            block_on(rig.thread.apply(game(1), vec![record(1)])).unwrap(),
+            ApplyOutcome::Queued
+        );
+        assert_eq!(
+            block_on(rig.thread.apply(game(2), vec![record(7)])).unwrap(),
+            ApplyOutcome::Queued,
+            "behind the retrying game, not attempted"
+        );
+        assert_eq!(rig.attempts_of(2), 0);
+        let cap = usize::try_from(TRANSIENT_ATTEMPT_CAP).unwrap();
+        let mut at = 0;
+        while rig.attempts_of(1) < 1 + cap {
+            let seen = rig.attempts_of(1);
+            at += 6_000;
+            rig.set(at);
+            rig.wait_for_within_game(1, seen + 1, Duration::from_secs(10));
+        }
+        assert_eq!(rig.attempts_of(2), 1, "served once, in the second pass");
+        let begun = std::time::Instant::now();
+        let parked = loop {
+            let parked = block_on(rig.thread.parked()).unwrap();
+            if !parked.is_empty() {
+                break parked;
+            }
+            assert!(begun.elapsed() < Duration::from_secs(5), "never parked");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(
+            (parked[0].game, parked[0].cause, parked[0].pending_batches),
+            (game(1), ParkCause::TransientCap, 1)
+        );
+        let status = block_on(rig.thread.status()).unwrap();
+        assert_eq!((status.pending_batches, status.parked_games), (1, 1));
+        let later = block_on(rig.thread.apply(game(1), vec![record(2)]));
+        assert!(
+            matches!(later, Err(StoreError::GameParked { .. })),
+            "{later:?}"
+        );
+        let barrier = block_on(rig.thread.sync(Duration::from_secs(60)));
+        assert!(
+            matches!(barrier, Err(StoreError::GameParked { .. })),
+            "{barrier:?}"
+        );
+        // No further attempt, however far the clock goes.
+        let attempts = rig.attempts().len();
+        rig.set(at + 600_000);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(rig.attempts().len(), attempts);
+        // `unpark` is the way out: the caller passes the whole journal again.
+        assert_eq!(block_on(rig.thread.unpark(game(1))).unwrap(), Some(1));
+        rig.rules.lock().unwrap().clear();
+        assert_eq!(
+            block_on(rig.thread.apply(game(1), vec![record(1), record(2)])).unwrap(),
+            ApplyOutcome::Applied
+        );
+    }
+
+    /// A sync caller's own pass does not count against the cap however often it asks.
+    #[test]
+    fn many_sync_calls_do_not_park_a_game_that_is_only_busy() {
+        let rig = Rig::new(vec![]);
+        rig.rules.lock().unwrap().insert(1, busy);
+        block_on(rig.thread.apply(game(1), vec![record(1)])).unwrap();
+        for _ in 0..(2 * TRANSIENT_ATTEMPT_CAP) {
+            let out = block_on(rig.thread.sync(Duration::ZERO));
+            assert!(matches!(out, Err(StoreError::Busy)), "{out:?}");
+        }
+        assert!(block_on(rig.thread.parked()).unwrap().is_empty());
+    }
+
+    /// Grows the retry wait to its 5 s cap with six timer passes, the clock jumping 6 s each time
+    /// (a jump larger than the wait, so the thread's own reading of the clock after an attempt
+    /// cannot put the next pass out of reach). Returns the clock; the next timer pass is due at
+    /// least 5 s later, so only a waiter's own forced pass can attempt before.
+    fn grow_the_timer_to_its_cap(rig: &Rig) -> u64 {
+        block_on(rig.thread.apply(game(1), vec![record(1)])).unwrap();
+        let mut at = 0;
+        for n in 0..6 {
+            at += 6_000;
+            rig.set(at);
+            rig.wait_for(n + 2);
+        }
+        at
+    }
+
+    /// FIND-D3RL-05, mutants R37 and R48: the forced-pass interval of a waiter is
+    /// `max(100 ms, timeout / 4)`, pinned here on the injected clock for a 2 s timeout (500 ms).
+    /// Shortening it (`min`, or a pass on every loop, which would add attempts at a frozen
+    /// clock) is seen as an extra attempt; lengthening it as a missing one.
+    #[test]
+    fn a_waiter_forces_a_pass_every_quarter_of_its_timeout_and_not_more_often() {
+        let rig = Rig::new((0..200).map(|_| busy()).collect());
+        let t = grow_the_timer_to_its_cap(&rig);
+        let base = rig.attempts().len();
+        std::thread::scope(|scope| {
+            let handle = scope.spawn(|| block_on(rig.thread.sync(Duration::from_secs(2))));
+            rig.wait_for(base + 1); // the call's own pass at clock 6 300
+            // Frozen clock, 400 ms of real time (four polls): no further attempt.
+            std::thread::sleep(Duration::from_millis(400));
+            assert_eq!(rig.attempts().len(), base + 1, "a pass on every loop");
+            rig.set(t + 499);
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(
+                rig.attempts().len(),
+                base + 1,
+                "interval shorter than 500 ms"
+            );
+            rig.set(t + 500);
+            rig.wait_for(base + 2);
+            rig.set(t + 500 + 499);
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(
+                rig.attempts().len(),
+                base + 2,
+                "the next one is 500 ms later"
+            );
+            rig.set(t + 1_000);
+            rig.wait_for(base + 3);
+            // Let it end: the lock is gone.
+            rig.script.lock().unwrap().clear();
+            rig.set(t + 1_500);
+            let out = handle.join().unwrap();
+            assert!(out.is_ok(), "{out:?}");
+        });
+    }
+
+    /// The lower bound of the same rule: a short timeout still waits `POLL_MS` (100 ms) between
+    /// its passes, not a quarter of itself.
+    #[test]
+    fn a_waiter_with_a_short_timeout_forces_a_pass_every_100_ms_at_most() {
+        let rig = Rig::new((0..200).map(|_| busy()).collect());
+        let t = grow_the_timer_to_its_cap(&rig);
+        let base = rig.attempts().len();
+        std::thread::scope(|scope| {
+            let handle = scope.spawn(|| block_on(rig.thread.sync(Duration::from_millis(240))));
+            rig.wait_for(base + 1);
+            rig.set(t + 99);
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(rig.attempts().len(), base + 1, "60 ms would be timeout / 4");
+            rig.set(t + 100);
+            rig.wait_for(base + 2);
+            rig.set(t + 240);
+            let out = handle.join().unwrap();
+            assert!(matches!(out, Err(StoreError::Busy)), "{out:?}");
+        });
+    }
+    /// FIND-D3RL-03 on the injected clock: the attempt of the call itself takes 100 ms (a lock
+    /// wait). The timeout (50 ms) counts from the call, so the call ends `Busy` after that one
+    /// attempt, and does not start a second forced pass at once.
+    #[test]
+    fn a_sync_call_counts_its_timeout_from_the_call_and_makes_one_attempt_of_its_own() {
+        let rig = Rig::new((0..200).map(|_| busy()).collect());
+        let _ = grow_the_timer_to_its_cap(&rig);
+        let base = rig.attempts().len();
+        rig.step.store(100, Ordering::SeqCst);
+        let out = block_on(rig.thread.sync(Duration::from_millis(50)));
+        assert!(matches!(out, Err(StoreError::Busy)), "{out:?}");
+        assert_eq!(rig.attempts().len(), base + 1);
     }
 }

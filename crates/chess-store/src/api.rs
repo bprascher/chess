@@ -374,6 +374,12 @@ pub enum ParkCause {
     /// The game's queue reached its bound (256 batches, or the backlog 4 096 in all; ESTIMATE):
     /// the database has been unavailable for minutes. Nothing queued was dropped.
     QueueFull,
+    /// The head batch failed with a transient error (`Busy`, `Unavailable`) on
+    /// 50 timer retries in a row (ESTIMATE, not measured: about four minutes at the 5 s cap; D3RL-04, GATE-111 condition): the
+    /// retry is not curing it, so the game parks instead of holding up the queue for ever.
+    /// Nothing queued was dropped; `unpark_game` drops the held queue and the caller passes the
+    /// whole journal again.
+    TransientCap,
     /// Any other error that is not `Busy` or `Unavailable`.
     Other,
 }

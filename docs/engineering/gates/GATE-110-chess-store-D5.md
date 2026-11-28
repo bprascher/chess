@@ -5,7 +5,7 @@
 | Gate | **GATE-110** (the number is the one named in the work order; no GATE-109 file existed in this directory when this was written, `[OBS ls]`) |
 | Tier | **G2** (corrected 2026-11-23, G0 record fix). The header said "G1 as built" with two items that might raise it to G2: FIND-D5-01 (the store-owned row type) and FIND-D5-02 (the opaque `VariationRef`) are interface decisions, and the Engineer's own text said the higher tier applies when unsure. Approver for G2: **Brian Prascher**. The G1 text that stood here: "G1 as built, with two items for the architect that may raise it to G2" |
 | Approver | System Architect, **desk review**, after the Reviewer pass, for G1. If item 1 or 2 is ruled to be an interface or edge decision, the approver is **Brian Prascher** (G2). A desk review never satisfies G2 or G3 |
-| Status | **APPROVED WITH CONDITIONS (Brian Prascher, G2, 2026-11-26, relayed; CR-37, bead chess-a0r.3.61).** Conditions 1 and 2 open (bead chess-a0r.3.62); condition 3 closed. Header text above and the sections below are history up to 2026-11-25; see "Approval 2026-11-26". The author is the Engineer stance and did not approve this gate |
+| Status | **APPROVED WITH CONDITIONS (Brian Prascher, G2, 2026-11-26, relayed; CR-37, bead chess-a0r.3.61).** **Conditions closed 2026-11-27** (Brian, relayed; CR-38, bead chess-a0r.3.63): condition 1 accepted, 2 and 3 closed; status stays APPROVED WITH CONDITIONS. Earlier text: conditions 1 and 2 open (bead chess-a0r.3.62); condition 3 closed. Header text above and the sections below are history up to 2026-11-25; see "Approval 2026-11-26". The author is the Engineer stance and did not approve this gate |
 | Date opened | 2026-11-11 |
 | Opened by | Software engineer (task chess-a0r.3.41, Engineer stance, run-to-gate, CR chess-a0r.20, baseline B6) |
 | Covers | `src/api_analysis.rs`, `src/repo/stats.rs`, `src/repo/analysis.rs`, `src/repo/jobs.rs`, `src/store/d5.rs` (new); small additive edits to `src/lib.rs`, `src/repo/mod.rs`, `src/error.rs` (`VariationAnchor`, `NotOwner`), `src/fault.rs` (`D5_FAILPOINTS`), `src/store.rs` (`mod d5;`, one `Inner` field); tests `tests/stats_rows.rs`, `tests/analysis_variations.rs`, `tests/job_queue.rs`, `tests/d5_faults.rs`, `tests/stats_bench.rs`, `tests/d5_support/mod.rs` |
@@ -96,3 +96,15 @@
 - **Condition 2 (D5R-04):** the UT-ST-038 scanner did not cover `api_analysis.rs` and `store/d5.rs`; it now covers eight files including them and `store/d3.rs`, `store/d4.rs`, with a planted-leak self-test.
 - **Gate answers added:** none. No signature, schema or `src` change. Rollback: delete `tests/tie_break.rs`, revert `tests/boundary.rs`; tested: no.
 - **Reviewer pass of these test changes:** NOT DONE. Approved by: nobody.
+
+## Conditions closed 2026-11-27 (G0 record keeping, systems engineer; baseline B6)
+
+- **Conditions closed 2026-11-27.** Brian Prascher, in a genuine user message relayed by the coordinator ("Brian, relayed"; decision bead chess-a0r.3.63; Decision Log CR-38): condition 1 **accepted** (the structural source-text pin in `tests/tie_break.rs` stands; mutants S02 and S05 are killed by that pin only); conditions 2 and 3 **closed**. All three conditions are closed. The status stays APPROVED WITH CONDITIONS (G2, 2026-11-26).
+
+| # | Condition | State 2026-11-27 |
+|---|---|---|
+| 1 | F2-03 tie-break pinned without a planted index, or accepted as is | **CLOSED** (accepted: the source-text pin stands) |
+| 2 | UT-ST-038 scanner status over `api_analysis.rs` and `store/d5.rs` | **CLOSED** (the scanner now covers them; see "GATE-110 conditions 2026-11-26") |
+| 3 | GATE-111's D5 file edits listed | **CLOSED** (2026-11-26) |
+
+- The "GATE-110 conditions 2026-11-26" section above, which says "still OPEN, NOT APPROVED", is history. The systems engineer approved nothing; this edit records Brian's decision.

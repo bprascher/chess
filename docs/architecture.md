@@ -3299,6 +3299,8 @@ B-R05 needs a fixture (a truncated `.rebase` with the journal absent), not a fai
 **Architecture text changed by this addendum.** The header list (Addendum N bullet), §11 (D-137 to D-153), §11.2 (log row), §11.3 (seventeen door rows), this section. No existing row is rewritten; D-126 is amended by D-137 and is not edited. **Mermaid:** no diagram was edited.
 
 
+*Dated note 2026-11-25 (architect, baseline B6; **PROPOSED, not decided, not reviewed by the Review Board stance, not approved**; follow-up of the D4 reviews FIND-D4R-01 and FIND-D4F-R01..R07, GATE-112).* **D4 resume, startup and close under one claim.** [docs/engineering/d4-resume-protocol.md](engineering/d4-resume-protocol.md) specifies a single per-game claim (an exclusive `flock` on `journal/locks/<game_uuid>.lock`, a file that is never renamed, written or removed), taken first, held by a live writer for its life, with the fixed order claim, row, file survey, database transaction (compare-and-swap), file moves, release; it replaces the lock on the journal inode and the exclusive `.rebase` claim of D-83 step 1 and D-110. **Brian Prascher must rule (G2): the new data-directory names `journal/locks/` and `journal/locks/<uuid>.lock` (D-83), their classification as non-traces (amends D-137), and the lease text of SDD 3.11.6.** No journal byte, database column, existing file name or public signature changes (no G3 item). **Proposed, not assigned:** D-154 (the claim and the lock order, G2), D-155 (completeness rule for a `.rebase` found without `<uuid>.jnl`, G1), D-156 (step 2 as a compare-and-swap, G1), D-157 (a losing claimant always sees `Locked`, G1). No row of §11 is written and no existing row is changed. **Mermaid:** none edited.
+
 ## 12. Risks
 
 | ID | Risk | Mitigation |

@@ -28,6 +28,14 @@ impl Store {
     ///   holds `MAX_BATCHES_PER_GAME` batches or the backlog `MAX_PENDING_BATCHES` (256 and 4 096,
     ///   ESTIMATE): the batch is not queued and a game that has a queue is parked.
     ///
+    /// - `Err(JournalGap)`: the game's held queue was dropped by `unpark_game` and this batch
+    ///   does not continue the stored journal: its first record is above the stored
+    ///   `journal_seq + 1` and it does not start at record 1 (D3RL-01). Nothing was written or
+    ///   queued and the game is not parked. A whole journal, or everything above the stored
+    ///   `journal_seq`, is accepted; the first batch that applies lifts the rule.
+    /// - A game whose head batch stays busy or unavailable on 50 timer retries in a row (ESTIMATE)
+    ///   is parked with `ParkCause::TransientCap`; see `parked_games`.
+    ///
     /// A `GameEnd` that has a `Voided` after it in the same batch is not finalized (D-87).
     pub async fn apply_records(
         &self,
@@ -61,9 +69,12 @@ impl Store {
     /// Releases a parked game and **drops the queue it held** (D-145): the number of batches
     /// dropped, `Ok(None)` when the game was not parked. Nothing is lost: the journal holds every
     /// record, so the caller passes the whole journal of the game in one `apply_records` call
-    /// (idempotent) afterwards, and must not pass a later batch alone (the database would skip
-    /// the dropped records). If that call fails for good the game is parked again; the way out
-    /// then is the next start, which reconciles the rows from the journal.
+    /// (idempotent) afterwards. A later batch passed alone is **refused** with
+    /// `StoreError::JournalGap` (D3RL-01) until a batch has applied: it must start at the stored
+    /// `journal_seq + 1` or lower, or at record 1. The requirement is kept in memory and ends
+    /// with the process (the next start reconciles from the journal). If the whole-journal call
+    /// fails for good the game is parked again; the way out then is the next start, which
+    /// reconciles the rows from the journal.
     pub async fn unpark_game(&self, game: GameId) -> Result<Option<usize>, StoreError> {
         self.inner.writer.unpark(game).await
     }
