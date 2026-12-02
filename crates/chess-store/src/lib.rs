@@ -34,6 +34,8 @@ mod open;
 mod proc;
 mod readpool;
 mod repo;
+mod restore;
+mod rowio;
 mod store;
 mod thread;
 
@@ -60,6 +62,11 @@ pub use migrate::{MIGRATIONS, MigrateOutcome, Migration, Migrator};
 pub use repo::coord::{
     ANALYSIS_LEASE, LEASE_BEAT_EVERY, PROCESS_HEARTBEAT_EVERY, PROCESS_STALE_AFTER,
 };
-pub use store::{OpenedStore, Store, StoreOptions, WallClock};
+pub use restore::{RestoreReport, RestoreService, UnrestoredJournal, UnrestoredReason};
+pub use rowio::{
+    AppSettingRow, ExportSnapshot, GameImport, GameTagRow, ImportOutcome, ImportPlan, Merge,
+    PlayerImport, PreferencesRow, RatingRow,
+};
+pub use store::{OpenedStore, SetAside, Store, StoreOptions, WallClock};
 #[cfg(feature = "test-support")]
 pub use thread::MonotonicClock;

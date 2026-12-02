@@ -524,7 +524,7 @@ fn ct_st_008_a_database_locked_by_another_process_queues_play_and_drains_afterwa
     other.expect("LOCKED");
     // Play: three moves. Each is journaled (the durability point), then handed to the store.
     for ply in 0..3u32 {
-        let seq = block_on(writer.append(1_000 + i64::from(ply), jb::mv(ply))).unwrap();
+        let seq = common::append(&writer, 1_000 + i64::from(ply), jb::mv(ply)).unwrap();
         let begun = Instant::now();
         let out = block_on(s.apply_records(gid(1), vec![rec(seq, jb::mv(ply))])).unwrap();
         assert_eq!(out, ApplyOutcome::Queued, "ply {ply}");

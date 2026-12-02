@@ -330,6 +330,9 @@ impl Policy {
             Action::SelectClock => deny(not_allowed),
             Action::OfferDraw { by } => offer_draw(by, ctx),
             Action::RespondDraw { by, actor } => {
+                if cc {
+                    return deny(DeniedReason::DrawNotAvailable);
+                }
                 let offeree = ctx.pending_offer.map(Side::other) == Some(by);
                 let actor_ok = match actor {
                     Actor::Human => ctx.kind_of(by) == PlayerKind::Human,

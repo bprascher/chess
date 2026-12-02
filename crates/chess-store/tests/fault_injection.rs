@@ -409,7 +409,7 @@ fn a_second_plan_for_the_same_root_is_refused_until_the_first_guard_drops() {
 /// through `trigger` (see the registry test).
 #[test]
 fn the_wired_failpoints_are_reached_by_the_real_open_and_upgrade() {
-    const WIRED: [&str; 9] = [
+    const WIRED: [&str; 10] = [
         "sync.probe",
         "sync.store_id_file",
         "sync.store_id_dir",
@@ -419,6 +419,7 @@ fn the_wired_failpoints_are_reached_by_the_real_open_and_upgrade() {
         "sync.backup_copy_dir",
         "sync.backup_rename_dir",
         "backup.before_rename",
+        "backup.after_copy",
     ];
     const WIRED_MORE: [&str; 2] = ["backup.verify", "migrate.after_backup"];
     let delay_all = |dir: &Path| {

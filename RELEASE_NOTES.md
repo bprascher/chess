@@ -1,5 +1,31 @@
 # Release Notes
 
+## GATE-112 approved; D4 closed; B7 baseline recorded; part C in progress: 2026-11-30
+
+Records brought up to date by the systems engineer (G0 record keeping) after the project continued without the program manager. Sources are the tracker beads named below; the systems engineer re-ran nothing.
+
+### Decisions
+- **GATE-112 (`chess-store` part D4, G3 with G2 public surface) approved by Brian Prascher, 2026-11-29**, by direct user message (bead chess-7cq): "with the package's API, SDD and finding dispositions". Approval section added to `docs/engineering/gates/GATE-112-chess-store-D4.md`; its older "OPEN. NOT APPROVED" statuses are kept as history and marked superseded. Recorded as **CR-40**.
+- **Option 3+ ruling of 2026-11-28 (relayed; beads chess-658 and chess-a0r.3.66), recorded as CR-39:** accept and document. FIND-D4F-R01 second half and FIND-D4F-R02 accepted by name as risks; the small R03 fix and the eight test gaps authorised; the one-claim redesign not pursued now (revisit when part C file movers or a long-lived multi-process launcher appear). The detect-only safety net was estimated at 6 to 10 engineering hours including review; no work order was authorised. This supersedes the 2026-11-27 route (protocol review, second fix round, third re-check) in CR-38.
+- **Accepted by name at GATE-112:** D4R-08 (the built `open_for_resume` signature), `DoneNameCollision`, FIND-D4F-R01 second half, FIND-D4F-R02, FIND-D4V-03 and FIND-D4V-04.
+- **Baseline B7 recorded 2026-11-29** (bead chess-a0r.3.67; `.pm/baseline-b7-approval.md`, `.pm/baseline-b7.jsonl`; 253 records stamped; the missing B6 Dolt branch pointer accepted as a recorded exception). Recorded as **CR-41**, with the store and app SDD alignment to the GATE-112 contract (store SDD 3.5.1, 3.7.1, 3.7.3, 3.9.1, 3.9.2, 3.10.1, 3.11.3, 3.11.4; app SDD IFR-APP-03, DD-APP-09). Independent architecture review PASS is a tracker record.
+
+### Built
+- **D4 closed (bead chess-a0r.3.40, 2026-11-29).** The R03 fix and the eight test gaps are built. **Engineer-reported evidence:** UT-ST-091, CT-ST-003/009/080/084/088/089 and BM-ST-02 pass; offline CI 1,193 workspace and 679 feature-enabled store tests, zero failures; fresh limited software review and architect G1 desk review passed.
+- **The PM gate re-run of 2026-11-30 FAILED at rustfmt**, because the partial edits of part C are not yet formatted. The offline gate is being repaired as part of part C. Until then the 2026-11-29 CI figures above are the engineer's and were not reproduced on the current working tree.
+- **Part C (`chess-a0r.3.8`) is in progress; GATE-113 is PENDING.** The backup half is built. Restore and `RowIo` are not built yet. Uncommitted work is in the working tree; nothing was committed or pushed by this record update.
+
+### Open record conflict
+- **Bead chess-a0r.3.36 (F-A04..F-A08) was reopened on 2026-11-29 by another model** (process-compliance finding C9: the 2026-11-11 close had no close reason or decision reference), pending Brian's ruling. The program manager had closed these decisions on Brian's relayed rulings of 2026-11-11 (bead chess-a0r.3.48; requirements CR-23 and CR-24; store SDD dated note 11). The two sets of records disagree: `docs/engineering/store-completion-allocation.md` section 9.4 and store SDD note 9 still say F-A04..F-A08 are "not ruled" (written before the ruling). **This is unresolved.** `CreateFreshStore` stays excluded from part C until Brian re-confirms F-A07. No requirement or SDD text was changed here.
+
+### Not done, not verified
+- GATE-113 (part C) is not approved; restore, `RowIo`, the failure-mode campaign and CT-ST-070 are not built; the `chess-a0r.3.60` failpoint condition remains open before first release.
+- The detect-only safety net is not commissioned. FIND-D4F-R04, R05 and R06 remain deferred to the next protocol review.
+- Not verified by the systems engineer: the D4 test counts, the SDD alignment diff and its independent review, the B7 tracker state. All are tracker or engineer statements.
+- The offline gate is failing on the working tree (rustfmt) as of 2026-11-30.
+- Not run: power loss, a hosted CI run, Intel, the online `npm audit` path, sanitizers and cargo-mutants.
+- The 2026-11-27 entry below remains history; where it says GATE-112 is not approved, this entry supersedes it.
+
 ## GATE-111 approved with conditions; GATE-110 conditions closed; D4 re-check failed: 2026-11-27
 
 Brian Prascher approved GATE-111 (store part D3, G3 with G2 public items) with conditions on 2026-11-27, in a genuine user message relayed by the coordinator (decision bead chess-a0r.3.63, baseline B6; no verbatim quotation). Brian committed, merged to `main` and pushed. The Decision Log text is entered in `docs/requirements.md` as **CR-38** (change-history extension 28). The edits that record this are the systems engineer's uncommitted G0 record keeping.

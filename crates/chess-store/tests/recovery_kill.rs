@@ -111,7 +111,7 @@ fn kill_child_entry() {
             let writer = store.journal().unwrap().create(&gid(1)).unwrap();
             let ack = |seq: u64, what: &str| println!("CHILD ACK {seq} {what}");
             let step = |wall: i64, payload: Payload, what: &str| {
-                let seq = block_on(writer.append(wall, payload.clone())).unwrap();
+                let seq = common::append(&writer, wall, payload.clone()).unwrap();
                 ack(seq, what);
                 block_on(store.apply_records(
                     gid(1),
@@ -133,13 +133,13 @@ fn kill_child_entry() {
             let (_, end) = REASONS.iter().find(|(n, _)| *n == reason).unwrap();
             let store = open_store(&dir).store;
             let writer = store.journal().unwrap().create(&gid(1)).unwrap();
-            block_on(writer.append(5_001, jb::start(1))).unwrap();
+            common::append(&writer, 5_001, jb::start(1)).unwrap();
             for ply in 0..3 {
-                block_on(writer.append(10 + i64::from(ply), jb::mv(ply))).unwrap();
+                common::append(&writer, 10 + i64::from(ply), jb::mv(ply)).unwrap();
             }
             println!("CHILD ACK final move");
             // The kill comes before this record is written.
-            let _ = block_on(writer.append(50, end_with(*end)));
+            let _ = common::append(&writer, 50, end_with(*end));
         }
         "finalize" => {
             // The journal holds the GameEnd (acknowledged); the finalize is killed inside.
@@ -149,7 +149,7 @@ fn kill_child_entry() {
             let mut payloads = d4_support::playing(1, 3);
             payloads.push(game_end(d4_support::ENDED));
             for (i, payload) in payloads.into_iter().enumerate() {
-                let seq = block_on(writer.append(100 + i64::try_from(i).unwrap(), payload.clone()))
+                let seq = common::append(&writer, 100 + i64::try_from(i).unwrap(), payload.clone())
                     .unwrap();
                 records.push(chess_store::journal::JournalRecord {
                     seq,
@@ -169,7 +169,7 @@ fn kill_child_entry() {
             payloads.push(game_end(d4_support::ENDED));
             for (i, payload) in payloads.into_iter().enumerate() {
                 let wall = 100 + i64::try_from(i).unwrap();
-                let seq = block_on(writer.append(wall, payload.clone())).unwrap();
+                let seq = common::append(&writer, wall, payload.clone()).unwrap();
                 records.push(chess_store::journal::JournalRecord {
                     seq,
                     wall_ms: wall,

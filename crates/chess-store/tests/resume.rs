@@ -83,7 +83,7 @@ fn a_row_with_no_journal_resumes_with_zero_moves_and_a_header_only_file() {
     // The app appends `Start` with `wall_ms = GAME.started_at` read from the row.
     let started = block_on(s.get_game(gid(1))).unwrap().started_at.unwrap();
     assert_eq!(started, WallMs(5_001));
-    assert_eq!(block_on(writer.append(started.0, jb::start(1))).unwrap(), 1);
+    assert_eq!(common::append(&writer, started.0, jb::start(1)).unwrap(), 1);
     // A second resume of the same game while the writer is held is refused.
     assert!(matches!(
         resume(&s, 1),
@@ -186,7 +186,7 @@ fn an_intact_journal_is_applied_and_the_writer_continues() {
         (Some(299_000), Some(301_000))
     );
     assert_eq!(writer.next_seq(), 5);
-    assert_eq!(block_on(writer.append(2_000, jb::mv(2))).unwrap(), 5);
+    assert_eq!(common::append(&writer, 2_000, jb::mv(2)).unwrap(), 5);
     drop(writer);
     // Nothing is damaged and nothing was moved aside.
     assert!(damaged_files(d.path(), 1, ".jnl").is_empty());
@@ -263,7 +263,7 @@ fn a_torn_tail_is_cut_before_the_next_append() {
         intact,
         "cut to the intact end"
     );
-    assert_eq!(block_on(writer.append(9, jb::mv(2))).unwrap(), 4);
+    assert_eq!(common::append(&writer, 9, jb::mv(2)).unwrap(), 4);
     drop(writer);
     let scan = scan_file(
         &jpath(d.path(), 1),
@@ -727,9 +727,9 @@ fn complete_rebase_bytes(s: &Store, d: &std::path::Path, n: u128) -> Vec<u8> {
     // The bytes the rebase builder writes for a game with `Start`, one move and the closing
     // `Clock`: made by a real journal, then copied.
     let w = s.journal().unwrap().create(&gid(n + 1000)).unwrap();
-    block_on(w.append(5_001, jb::start(n))).unwrap();
-    block_on(w.append(5_002, jb::mv(0))).unwrap();
-    block_on(w.append(5_002, jb::clock(299_999, 300_001))).unwrap();
+    common::append(&w, 5_001, jb::start(n)).unwrap();
+    common::append(&w, 5_002, jb::mv(0)).unwrap();
+    common::append(&w, 5_002, jb::clock(299_999, 300_001)).unwrap();
     drop(w);
     // The header names game `n + 1000`; rebuild it with the right header.
     let raw = fs::read(jpath(d, n + 1000)).unwrap();
@@ -812,7 +812,7 @@ fn b_r05_an_incomplete_rebase_is_moved_aside_and_the_game_is_rebuilt_from_the_st
 fn a_held_journal_is_locked_and_untouched() {
     let (d, s) = live();
     let w = s.journal().unwrap().create(&gid(1)).unwrap();
-    block_on(w.append(5_001, jb::start(1))).unwrap();
+    common::append(&w, 5_001, jb::start(1)).unwrap();
     let before = (dump(d.path()), fs::read(jpath(d.path(), 1)).unwrap());
     assert!(matches!(
         resume(&s, 1),

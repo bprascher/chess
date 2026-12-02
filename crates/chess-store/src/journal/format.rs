@@ -33,6 +33,10 @@ pub const HEADER_LEN: usize = 4 + 2 + 16 + 16 + 4;
 pub const SYNC: [u8; 2] = [0xA5, 0x5A];
 /// Largest record body (SF-09).
 pub const MAX_BODY: usize = 65_536;
+
+/// Sequence number stored in each journal record. Its representation is the existing on-disk
+/// `u64`; the format rejects values above `i64::MAX`.
+pub type Seq = u64;
 /// `seq` (8), `kind` (1), `wall_ms` (8): the smallest body.
 pub const FIXED_BODY: usize = 8 + 1 + 8;
 /// Sync (2), length (4), checksum (4) before the body.
@@ -545,7 +549,7 @@ impl Payload {
 /// One record: `seq`, `wall_ms` and the payload (the kind follows from the payload).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JournalRecord {
-    pub seq: u64,
+    pub seq: Seq,
     pub wall_ms: i64,
     pub payload: Payload,
 }

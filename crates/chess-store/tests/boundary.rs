@@ -63,14 +63,19 @@ fn integer_identity_declarations(text: &str) -> Vec<String> {
 
 /// Every file that declares or implements public API of the crate (`pub use` in `lib.rs` names
 /// the types; `store/d3.rs`, `store/d4.rs` and `store/d5.rs` hold the `impl Store` methods of
-/// parts D3 to D5, `api_analysis.rs` the analysis and statistics types).
-const SCANNED_PUBLIC_FILES: [&str; 8] = [
+/// parts D3 to D5, `api_analysis.rs` the analysis and statistics types; part C adds
+/// `store/part_c.rs` (export snapshot, lookups, `apply_import`), `restore.rs` (`RestoreService`)
+/// and `rowio.rs` (the typed rows and the import plan)).
+const SCANNED_PUBLIC_FILES: [&str; 11] = [
     "api.rs",
     "api_analysis.rs",
     "store.rs",
     "store/d3.rs",
     "store/d4.rs",
     "store/d5.rs",
+    "store/part_c.rs",
+    "restore.rs",
+    "rowio.rs",
     "error.rs",
     "datadir.rs",
 ];
@@ -98,7 +103,13 @@ fn ut_st_038_the_scanner_itself_finds_what_it_is_meant_to_find() {
 /// is detected, so the extended file list is not a vacuous scan.
 #[test]
 fn ut_st_038_a_planted_leak_in_the_d5_files_is_detected() {
-    for file in ["api_analysis.rs", "store/d5.rs"] {
+    for file in [
+        "api_analysis.rs",
+        "store/d5.rs",
+        "store/part_c.rs",
+        "restore.rs",
+        "rowio.rs",
+    ] {
         assert!(SCANNED_PUBLIC_FILES.contains(&file), "{file} is scanned");
         let clean = source(file);
         assert!(integer_identity_declarations(&clean).is_empty(), "{file}");
@@ -128,6 +139,9 @@ fn sql_text_exists_only_where_the_layering_rule_allows_it() {
         "api.rs",
         "error.rs",
         "datadir.rs",
+        "restore.rs",
+        "rowio.rs",
+        "store/part_c.rs",
     ] {
         let text = source(file);
         for word in [

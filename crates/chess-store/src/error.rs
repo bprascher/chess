@@ -50,6 +50,10 @@ pub enum BackupCause {
 #[non_exhaustive]
 pub enum ExclusiveReason {
     Migration,
+    /// A restore (DD-ST-021): another process is live, or a retained journal is locked.
+    Restore,
+    /// A data import (DD-ST-022): another process is live.
+    Import,
 }
 
 /// Why a journal write failed (`JournalError::WriteFailed{cause}`, SDD 3.7.3 and section 4).
@@ -117,6 +121,9 @@ pub enum StoreError {
     /// No `chess.db`, but traces of an earlier store.
     #[error("the store is missing")]
     Missing,
+    /// A schema-bearing or unreadable database already occupies the fresh-store location.
+    #[error("a store already exists")]
+    StoreExists,
     /// `user_version` is greater than this build's schema version. Nothing was written.
     #[error("the store schema is newer than this build")]
     SchemaTooNew { db: u32, app: u32 },
@@ -193,6 +200,11 @@ pub enum StoreError {
     /// above the stored `journal_seq`) in one `apply_records` call.
     #[error("the batch does not continue the stored journal of the game")]
     JournalGap { game: GameId },
+    /// The post-check of `apply_import` (DD-ST-022, FIND-ST-09): an affected Player breaks the
+    /// rating invariant ELO-1 after the import's rows were written. The import rolled back;
+    /// nothing was written. `chess-app` maps it to `ImportInvariantFailed{check}`.
+    #[error("the import would break a rating invariant")]
+    ImportInvariant { check: crate::api::RatingViolation },
 }
 
 impl From<rusqlite::Error> for StoreError {
@@ -419,5 +431,229 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
+    }
+
+    // ------------------------------------------------------------------ CT-ST-070
+
+    /// The protocol code of `chess-app` (architecture 5.5) that a `StoreError` maps to, as the SDD
+    /// 3.8 table documents it, or why it has none. The `match` below has no wildcard: a new
+    /// variant does not compile until it has a row here (and then the test below checks the SDD
+    /// table for it). The catalogue itself lives in `chess-app`; this crate can only prove that
+    /// every variant has a documented target and that the document says the same.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Catalogue {
+        /// In the SDD 3.8 table, with this code.
+        Code(&'static str),
+        /// In the SDD 3.8 table as "not mapped" (the caller handles it).
+        NotMapped,
+        /// A variant of the code that the SDD 3.8 table does not list yet (a documented gap,
+        /// finding FIND-C-03): the code `chess-app` is expected to use, from the variant's own
+        /// doc comment.
+        Gap(&'static str),
+    }
+
+    fn catalogue(error: &StoreError) -> Catalogue {
+        use Catalogue::{Code, Gap, NotMapped};
+        match error {
+            StoreError::Busy => Code("StoreBusy"),
+            StoreError::Unavailable { .. } => Code("StoreUnavailable"),
+            StoreError::Corrupt => Code("StoreCorrupt"),
+            StoreError::Missing => Code("StoreMissing"),
+            StoreError::StoreExists => Gap("StoreExists"),
+            StoreError::SchemaTooNew { .. } => Code("SchemaTooNew"),
+            StoreError::BackupFailed { .. } => Code("BackupFailed"),
+            StoreError::SlotTaken { .. } => Code("UnfinishedGameExists"),
+            StoreError::NameTaken => Code("ValidationFailed{already_used}"),
+            StoreError::UnlistedUnfinishedGames { .. } => {
+                Code("ConfirmationRequired{reset, voids}")
+            }
+            StoreError::NotFound { .. } => Code("NotFound"),
+            StoreError::Exclusive { .. } => Code("Busy{reason}"),
+            StoreError::OtherVersionRunning { .. } => Code("OtherVersionRunning{version, kind}"),
+            StoreError::RosterIndexTaken => NotMapped,
+            StoreError::VariationAnchor => {
+                Code("ValidationFailed{field: from_ply, reason: no_move_after_position}")
+            }
+            StoreError::DurabilityUnsupported { .. } => Code("DurabilityUnsupported{path, errno}"),
+            StoreError::InvariantViolated => Code("Internal{id}"),
+            StoreError::ImportInvariant { .. } => Code("ImportInvariantFailed{check}"),
+            // Variants of parts B to D that the SDD 3.8 table does not list.
+            StoreError::HasUnfinishedGames { .. } => Gap("ConfirmationRequired (as the reset)"),
+            StoreError::VariationTooLarge { .. } => Gap("ValidationFailed{too_large}"),
+            StoreError::NotOwner => Gap("not mapped: the worker lost the job"),
+            StoreError::Internal => Gap("Internal{id}"),
+            StoreError::GameParked { .. } => Gap("StoreUnavailable (parked game)"),
+            StoreError::BacklogFull => Gap("StoreBusy"),
+            StoreError::JournalGap { .. } => Gap("Internal{id}"),
+        }
+    }
+
+    /// One value of every variant (the `match` above is exhaustive, so a variant added without a
+    /// sample here is caught by the count check in the test).
+    fn samples() -> Vec<StoreError> {
+        let game = GameId::from_uuid(Uuid::from_u128(1));
+        vec![
+            StoreError::Busy,
+            StoreError::Unavailable {
+                cause: UnavailableCause::DiskFull,
+            },
+            StoreError::Corrupt,
+            StoreError::Missing,
+            StoreError::StoreExists,
+            StoreError::SchemaTooNew { db: 2, app: 1 },
+            StoreError::BackupFailed {
+                cause: BackupCause::CopyFailed,
+            },
+            StoreError::SlotTaken {
+                game_id: game,
+                mode: Mode::Strict,
+                player_id: PlayerId::from_uuid(Uuid::from_u128(2)),
+            },
+            StoreError::HasUnfinishedGames { ids: vec![game] },
+            StoreError::UnlistedUnfinishedGames { ids: vec![game] },
+            StoreError::NameTaken,
+            StoreError::NotFound {
+                entity: Entity::Game,
+                id: Uuid::from_u128(3),
+            },
+            StoreError::RosterIndexTaken,
+            StoreError::InvariantViolated,
+            StoreError::DurabilityUnsupported {
+                path: PathBuf::from("/x"),
+                errno: 45,
+            },
+            StoreError::Exclusive {
+                reason: ExclusiveReason::Restore,
+            },
+            StoreError::OtherVersionRunning {
+                version: "1".into(),
+                kind: "cli".into(),
+            },
+            StoreError::VariationAnchor,
+            StoreError::VariationTooLarge { max_bytes: 1 },
+            StoreError::NotOwner,
+            StoreError::Internal,
+            StoreError::GameParked { game },
+            StoreError::BacklogFull,
+            StoreError::JournalGap { game },
+            StoreError::ImportInvariant {
+                check: crate::api::RatingViolation {
+                    player: PlayerId::from_uuid(Uuid::from_u128(2)),
+                    track: chess_domain::Track::Strict,
+                    kind: crate::api::RatingViolationKind::NoInitialPoint,
+                },
+            },
+        ]
+    }
+
+    /// The variant name of a `Debug` text (`SlotTaken { .. }` gives `SlotTaken`).
+    fn variant_name(error: &StoreError) -> String {
+        let text = format!("{error:?}");
+        text.split(|c: char| !c.is_alphanumeric())
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// The rows of the table "Error mapping (DD-ST-023)" of SDD 3.8: `(variant, code text)`.
+    fn sdd_rows() -> Vec<(String, String)> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/design/SDD-chess-store.md");
+        let text = std::fs::read_to_string(path).unwrap();
+        let start = text.find("#### Error mapping (DD-ST-023)").unwrap();
+        let table = &text[start..];
+        let end = table.find("### 3.9 Interaction viewpoint").unwrap();
+        table[..end]
+            .lines()
+            .filter(|l| l.starts_with("| `"))
+            .filter_map(|line| {
+                let line = line.replace("\\|", "/");
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                let variant: String = cells
+                    .get(1)?
+                    .trim_matches('`')
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric())
+                    .collect();
+                Some((variant, (*cells.get(3)?).to_owned()))
+            })
+            .collect()
+    }
+
+    /// CT-ST-070: every `StoreError` has a documented catalogue target, and the SDD table says
+    /// the same. The variants the table lacks are exactly the `Gap` ones (named below), so adding
+    /// a row to the SDD without updating this list, or a variant without a row, fails here.
+    #[test]
+    fn ct_st_070_every_store_error_maps_to_its_catalogue_code() {
+        let samples = samples();
+        let rows = sdd_rows();
+        assert!(rows.len() >= 15, "the SDD table was not found: {rows:?}");
+        let mut gaps = Vec::new();
+        let mut mapped = 0;
+        for error in &samples {
+            let name = variant_name(error);
+            // `ImportInvariant` has no row of its own: the row of `InvariantViolated` names it.
+            let looked_up = if name == "ImportInvariant" {
+                "InvariantViolated"
+            } else {
+                name.as_str()
+            };
+            let row = rows.iter().find(|(variant, _)| variant == looked_up);
+            match (catalogue(error), row) {
+                (Catalogue::Code(code), Some((_, cell))) => {
+                    mapped += 1;
+                    let wanted = code.trim_end_matches(" (as the reset)");
+                    assert!(
+                        cell.contains(&format!("`{wanted}")),
+                        "{name}: the SDD cell {cell:?} does not start a code with `{wanted}`"
+                    );
+                }
+                (Catalogue::NotMapped, Some((_, cell))) => {
+                    assert!(cell.contains("not mapped"), "{name}: {cell:?}");
+                    mapped += 1;
+                }
+                (Catalogue::Gap(_), None) => gaps.push(name),
+                (other, row) => panic!("{name}: {other:?} against SDD row {row:?}"),
+            }
+        }
+        gaps.sort();
+        assert_eq!(
+            gaps,
+            [
+                "BacklogFull",
+                "GameParked",
+                "HasUnfinishedGames",
+                "Internal",
+                "JournalGap",
+                "NotOwner",
+                "StoreExists",
+                "VariationTooLarge"
+            ],
+            "the variants that the SDD 3.8 table does not list"
+        );
+        assert_eq!(mapped + gaps.len(), samples.len());
+        // `Leased{owner_kind}` and `Journal(JournalError)` are rows of the SDD table that are no
+        // `StoreError` variants: the journal's errors are `JournalError` (3.7.3), and its
+        // `Locked{owner_kind}` is the `GameLeased` of the app.
+        for row in ["Leased", "Journal"] {
+            assert!(rows.iter().any(|(variant, _)| variant == row), "{row}");
+            assert!(!samples.iter().any(|e| variant_name(e) == row), "{row}");
+        }
+    }
+
+    /// The sample list covers the enum: a variant added to the enum without a sample fails the
+    /// exhaustive `catalogue` match above at compile time, and a sample is not forgotten here
+    /// because the Debug names are distinct.
+    #[test]
+    fn ct_st_070_the_samples_are_one_per_variant() {
+        let mut names: Vec<String> = samples().iter().map(variant_name).collect();
+        let total = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), total);
+        assert_eq!(
+            total, 25,
+            "StoreError has 25 variants; update the samples with the enum"
+        );
     }
 }

@@ -8,7 +8,7 @@ pub mod recover;
 pub mod writer;
 
 pub use files::{CloseRepair, MovedAside, Settled, move_aside_damaged, settle_rebase_files};
-pub use format::{JournalRecord, Kind, Payload};
+pub use format::{JournalRecord, Kind, Payload, Seq};
 pub use reader::{DamageKind, DamagedInfo, Scan, scan_bytes, scan_file};
 pub use rebase::{
     RebaseError, RebaseFile, RebaseInput, Rebased, build_rebased, swap_in_rebased,

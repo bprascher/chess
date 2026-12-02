@@ -32,8 +32,8 @@ use chess_store::journal::{
 };
 use chess_store::{DataDir, JournalError};
 use common::child::{self, Spawned};
+use common::gid;
 use common::jb;
-use common::{block_on, gid};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -116,9 +116,9 @@ fn stored_rows() -> Vec<StoredMove> {
 /// `Start, Move 0, Move 1`. Returns the damaged bytes.
 fn make_damaged(dir: &Path) -> Vec<u8> {
     let w = journal(dir).create(&gid(GAME)).unwrap();
-    block_on(w.append(1, jb::start(GAME))).unwrap();
+    common::append(&w, 1, jb::start(GAME)).unwrap();
     for ply in 0..4 {
-        block_on(w.append(10 + i64::from(ply), jb::mv(ply))).unwrap();
+        common::append(&w, 10 + i64::from(ply), jb::mv(ply)).unwrap();
     }
     drop(w);
     let mut bytes = fs::read(jpath(dir, GAME)).unwrap();
@@ -207,13 +207,13 @@ fn crash_child_entry() {
         "append" => {
             let w = journal(&dir).create(&gid(GAME)).unwrap();
             let ack = |seq: u64| println!("CHILD ACK {seq}");
-            ack(block_on(w.append(1, jb::start(GAME))).unwrap());
+            ack(common::append(&w, 1, jb::start(GAME)).unwrap());
             for ply in 0..8 {
                 // A failed append (injected error) is retried once, like a session would.
                 let wall = 10 + i64::from(ply);
-                let seq = match block_on(w.append(wall, jb::mv(ply))) {
+                let seq = match common::append(&w, wall, jb::mv(ply)) {
                     Ok(seq) => seq,
-                    Err(_) => block_on(w.append(wall, jb::mv(ply))).unwrap(),
+                    Err(_) => common::append(&w, wall, jb::mv(ply)).unwrap(),
                 };
                 ack(seq);
             }
@@ -222,13 +222,13 @@ fn crash_child_entry() {
             let reason = std::env::var(ENV_REASON).unwrap();
             let (_, end) = REASONS.iter().find(|(name, _)| *name == reason).unwrap();
             let w = journal(&dir).create(&gid(GAME)).unwrap();
-            block_on(w.append(1, jb::start(GAME))).unwrap();
+            common::append(&w, 1, jb::start(GAME)).unwrap();
             for ply in 0..3 {
-                block_on(w.append(10 + i64::from(ply), jb::mv(ply))).unwrap();
+                common::append(&w, 10 + i64::from(ply), jb::mv(ply)).unwrap();
             }
             println!("CHILD ACK final move");
             // The kill comes before this record is written.
-            let _ = block_on(w.append(50, game_end(*end)));
+            let _ = common::append(&w, 50, game_end(*end));
         }
         "rebase" => {
             rebase_routine(&dir).unwrap();

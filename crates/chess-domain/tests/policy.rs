@@ -861,3 +861,38 @@ fn ut_dom_029_pd_2_respond_draw_by_the_wrong_side_or_actor_is_state_not_allowed(
         assert_eq!(denied(a, &c), Some(R::StateNotAllowed), "{a:?}");
     }
 }
+
+#[test]
+fn cc_cannot_respond_to_draw_but_hh_and_hc_responses_remain_available() {
+    let respond = |by, actor| Action::RespondDraw { by, actor };
+
+    let mut cc = ctx(
+        Mode::Strict,
+        Matchup::ComputerComputer,
+        S::DrawOffered,
+        Side::Black,
+    );
+    cc.pending_offer = Some(Side::White);
+    assert_eq!(
+        denied(respond(Side::Black, Actor::Engine), &cc),
+        Some(R::DrawNotAvailable)
+    );
+
+    let mut hc = ctx(
+        Mode::Strict,
+        Matchup::HumanComputer,
+        S::DrawOffered,
+        Side::Black,
+    );
+    hc.pending_offer = Some(Side::White);
+    assert_eq!(denied(respond(Side::Black, Actor::Engine), &hc), None);
+
+    let mut hh = ctx(
+        Mode::Strict,
+        Matchup::HumanHuman,
+        S::DrawOffered,
+        Side::Black,
+    );
+    hh.pending_offer = Some(Side::White);
+    assert_eq!(denied(respond(Side::Black, Actor::Human), &hh), None);
+}
