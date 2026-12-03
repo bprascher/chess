@@ -60,8 +60,14 @@ impl Store {
 mod tests {
     use std::time::Instant;
 
+    use chess_domain::{Category, Matchup, Mode, PlayerId, WallMs};
+    use tokio::runtime::Runtime;
+    use uuid::Uuid;
+
     use super::*;
+    use crate::api::{ApplyOutcome, NewGame, NewPlayer};
     use crate::datadir::DataDir;
+    use crate::journal::format::{JournalRecord, MovePayload, Payload};
     use crate::store::StoreOptions;
 
     /// The wait given to the plan applier is the wait it makes (FIND-D4R-07; mutant M27): with
@@ -98,5 +104,114 @@ mod tests {
         assert!(matches!(result, Err(StoreError::Busy)), "{result:?}");
         assert!(took < Duration::from_secs(3), "waited {took:?}");
         other.execute_batch("ROLLBACK").unwrap();
+    }
+
+    fn game_with_queued_move(runtime: &Runtime, dir: &tempfile::TempDir) -> (Store, GameId) {
+        let mut options = StoreOptions::new(DataDir::new(dir.path()));
+        // Freeze the timer so the D4 call has to flush the queue itself.
+        options.monotonic = std::sync::Arc::new(|| 0);
+        let store = runtime.block_on(Store::open(options)).unwrap().store;
+        let white = PlayerId::from_uuid(Uuid::from_u128(1));
+        let black = PlayerId::from_uuid(Uuid::from_u128(2));
+        let game = GameId::from_uuid(Uuid::from_u128(3));
+        for (id, name) in [(white, "Ann"), (black, "Bob")] {
+            runtime
+                .block_on(store.register_player(NewPlayer {
+                    id,
+                    name: name.into(),
+                    start_category: Category::Novice,
+                    strict_elo: 1200,
+                    training_elo: 1200,
+                    preferences_json: "{}".into(),
+                }))
+                .unwrap();
+        }
+        runtime
+            .block_on(store.start_game(NewGame {
+                id: game,
+                white,
+                black,
+                matchup: Matchup::HumanHuman,
+                mode: Mode::Strict,
+                rated: true,
+                start_fen: None,
+                clock: None,
+                started_at: WallMs(1_000),
+            }))
+            .unwrap();
+
+        let other = rusqlite::Connection::open(dir.path().join("chess.db")).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let pending = vec![JournalRecord {
+            seq: 2,
+            wall_ms: 1_001,
+            payload: Payload::Move(MovePayload {
+                ply: 0,
+                uci: "e2e4".into(),
+                san: "e4".into(),
+                fen_after: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1".into(),
+                think_ms: 1,
+                white_ms: None,
+                black_ms: None,
+            }),
+        }];
+        assert_eq!(
+            runtime
+                .block_on(store.apply_records(game, pending))
+                .unwrap(),
+            ApplyOutcome::Queued
+        );
+        other.execute_batch("ROLLBACK").unwrap();
+        assert!(runtime.block_on(store.game_moves(game)).unwrap().is_empty());
+        (store, game)
+    }
+
+    #[test]
+    fn resume_row_reads_the_games_queued_move_after_flushing() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (store, game) = game_with_queued_move(&runtime, &dir);
+
+        let row = runtime.block_on(store.resume_row(game)).unwrap().unwrap();
+        assert_eq!(row.record.journal_seq, 2);
+        assert_eq!(
+            row.moves.iter().map(|m| m.uci.as_str()).collect::<Vec<_>>(),
+            ["e2e4"]
+        );
+    }
+
+    #[test]
+    fn reconcile_deletes_a_move_only_after_flushing_its_game() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let (store, game) = game_with_queued_move(&runtime, &dir);
+
+        let plan = Plan {
+            replace_from: None,
+            rows_to_delete_from: Some(1),
+            rows_to_write: Vec::new(),
+            clocks: None,
+            source: crate::journal::RunSource::Both,
+            damaged: false,
+        };
+        runtime
+            .block_on(store.apply_reconcile(game, plan, Some(3), None))
+            .unwrap();
+        assert_eq!(
+            runtime
+                .block_on(store.backlog_status())
+                .unwrap()
+                .pending_batches,
+            0
+        );
+        assert!(runtime.block_on(store.game_moves(game)).unwrap().is_empty());
+        assert_eq!(
+            runtime.block_on(store.get_game(game)).unwrap().journal_seq,
+            3
+        );
     }
 }

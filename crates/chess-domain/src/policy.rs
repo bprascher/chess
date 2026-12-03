@@ -335,8 +335,9 @@ impl Policy {
                     Actor::Human => ctx.kind_of(by) == PlayerKind::Human,
                     Actor::Engine => ctx.kind_of(by) == PlayerKind::Computer,
                 };
+                // D-159, SDD 3.11.5 note (d4): c-c has no draw reply.
                 allow_if(
-                    state == GameState::DrawOffered && offeree && actor_ok,
+                    !cc && state == GameState::DrawOffered && offeree && actor_ok,
                     not_allowed,
                 )
             }

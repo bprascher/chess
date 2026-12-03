@@ -1,0 +1,12 @@
+warning: chess-rules@0.0.0: ECO table: 3865 rows, 3865 positions, 0 duplicate positions
+   Compiling chess-store v0.0.0 (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/export/crates/chess-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.50s
+     Running tests/zz_probe2.rs (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/tgt/debug/deps/zz_probe2-c84cf2c56f63a115)
+
+running 1 test
+slow result: Ok(["/var/folders/q2/qpwtck696g3d0l6gwwhczlg00000gn/T/.tmpZCXfFT/store.id", "/var/folders/q2/qpwtck696g3d0l6gwwhczlg00000gn/T/.tmpZCXfFT/backups"])
+new id a89eb86e-d1e4-4b51-b283-15942f23e112; id now Ok(None); live wal len before Some(140112)
+test probe3_overlap_realistic_lost_store ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 4.07s
+

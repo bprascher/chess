@@ -79,7 +79,19 @@ pub(crate) fn check_rating_invariant(
     // must come from the same committed state, or a finalize between the two reads would look
     // like corruption (FIND-D2R-01).
     let tx = conn.unchecked_transaction()?;
-    let conn: &Connection = &tx;
+    check_in(&tx, players)
+}
+
+/// `check_rating_invariant` for a caller that already holds a transaction or a snapshot (the
+/// import post-check, DD-ST-022): a second `BEGIN` would be an error there.
+pub(crate) fn check_rating_invariant_in(
+    conn: &Connection,
+    players: &[PlayerId],
+) -> Result<Vec<RatingViolation>, StoreError> {
+    check_in(conn, players)
+}
+
+fn check_in(conn: &Connection, players: &[PlayerId]) -> Result<Vec<RatingViolation>, StoreError> {
     let mut out = Vec::new();
     for &player in players {
         let key = player_key(conn, player)?;

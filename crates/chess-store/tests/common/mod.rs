@@ -14,6 +14,7 @@
 )]
 
 pub mod child;
+pub mod world;
 
 use std::future::Future;
 use std::path::Path;
@@ -23,8 +24,11 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use chess_domain::{
     Category, ClockSpec, GameId, Matchup, Mode, Personality, PlayerId, RosterSeed, WallMs,
 };
+use chess_store::journal::JournalWriter;
+use chess_store::journal::format::{JournalRecord, Payload, Seq};
 use chess_store::{
-    DataDir, NewComputer, NewGame, NewPlayer, OpenedStore, Store, StoreError, StoreOptions,
+    DataDir, JournalError, NewComputer, NewGame, NewPlayer, OpenedStore, Store, StoreError,
+    StoreOptions,
 };
 use rusqlite::Connection;
 use uuid::Uuid;
@@ -48,6 +52,15 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
         .build()
         .unwrap()
         .block_on(future)
+}
+
+/// Test helper that creates a record and lets the provider assign its sequence.
+pub fn append(writer: &JournalWriter, wall_ms: i64, payload: Payload) -> Result<Seq, JournalError> {
+    block_on(writer.append(JournalRecord {
+        seq: 0,
+        wall_ms,
+        payload,
+    }))
 }
 
 /// A clock that returns `start`, `start + 1`, ... so rows get distinct, predictable times.

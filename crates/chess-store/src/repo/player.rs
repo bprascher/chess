@@ -14,13 +14,13 @@ use crate::repo::{from_i64_i32, from_i64_u32, parse_text, parse_uuid, player_key
 /// `k` is 0. SDD silent on the value: see evidence finding F-A04.
 const INITIAL_POINT_K: i64 = 0;
 
-const PLAYER_SELECT: &str = "SELECT p.uuid, p.kind, p.name, p.start_category, p.strict_elo, \
+pub(crate) const PLAYER_SELECT: &str = "SELECT p.uuid, p.kind, p.name, p.start_category, p.strict_elo, \
     p.training_elo, p.strict_rated_games, p.training_rated_games, p.reset_at, p.archived, \
     p.created_at, c.roster_seed, c.roster_index, c.skill_level, c.depth_limit, c.movetime_ms, \
     c.uci_elo, c.error_permille, c.error_multipv \
     FROM player p LEFT JOIN computer_profile c ON c.player_id = p.id";
 
-fn record_from_row(row: &Row<'_>) -> Result<PlayerRecord, StoreError> {
+pub(crate) fn record_from_row(row: &Row<'_>) -> Result<PlayerRecord, StoreError> {
     let uuid: String = row.get(0)?;
     let kind: PlayerKind = parse_text(&row.get::<_, String>(1)?)?;
     let start_category: Category = parse_text(&row.get::<_, String>(3)?)?;

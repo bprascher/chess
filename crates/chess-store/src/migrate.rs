@@ -91,6 +91,23 @@ impl Migrator {
         backup_path: impl Fn(u32) -> PathBuf,
         exclusive_guard: &dyn Fn(&Connection) -> Result<(), StoreError>,
     ) -> Result<MigrateOutcome, StoreError> {
+        self.upgrade_inner(conn, Some(&backup_path), exclusive_guard)
+    }
+
+    /// Brings a **restore copy** to `latest()` with no pre-upgrade backup and no exclusive guard
+    /// (SEQ-ST-03: "open, migrate to this build (no backup of the copy)"). The copy is private
+    /// to the restore: the original `chess.db` and the verified backup it came from are the
+    /// safety net. A copy newer than this build is `SchemaTooNew`; nothing was written.
+    pub(crate) fn upgrade_copy(&self, conn: &mut Connection) -> Result<MigrateOutcome, StoreError> {
+        self.upgrade_inner(conn, None, &|_| Ok(()))
+    }
+
+    fn upgrade_inner(
+        &self,
+        conn: &mut Connection,
+        backup_path: Option<&dyn Fn(u32) -> PathBuf>,
+        exclusive_guard: &dyn Fn(&Connection) -> Result<(), StoreError>,
+    ) -> Result<MigrateOutcome, StoreError> {
         let from = Migrator::read_version(conn)?;
         let latest = self.latest();
         if from > latest {
@@ -117,7 +134,8 @@ impl Migrator {
                 Err(StoreError::Busy)
             };
         }
-        if existing_store {
+        let mut backed_up = false;
+        if existing_store && let Some(backup_path) = backup_path {
             // FIND-010 / F-A03: refuse before the backup, so a refused upgrade leaves the old
             // `chess.db.bak-v<N>` untouched.
             exclusive_guard(conn)?;
@@ -126,6 +144,7 @@ impl Migrator {
                 .map_err(|cause| StoreError::BackupFailed { cause })?;
             // Kill point (D1): the new copy is in place, the upgrade has not started.
             crate::fault::check("migrate.after_backup", &target).map_err(StoreError::from)?;
+            backed_up = true;
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Exclusive)?;
         // Re-read after taking the exclusive lock: another process may have migrated.
@@ -141,7 +160,7 @@ impl Migrator {
         Ok(MigrateOutcome {
             from,
             to: latest,
-            backed_up: existing_store,
+            backed_up,
         })
     }
 }

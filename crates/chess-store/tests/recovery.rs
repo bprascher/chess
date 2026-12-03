@@ -418,7 +418,7 @@ fn b_r03_close_final_repairs_a_journal_that_already_has_its_done_name() {
     let (d, s) = live();
     let journal = s.journal().unwrap();
     let w = journal.create(&gid(1)).unwrap();
-    block_on(w.append(5_001, jb::start(1))).unwrap();
+    common::append(&w, 5_001, jb::start(1)).unwrap();
     fs::create_dir_all(d.path().join("journal/done")).unwrap();
     fs::hard_link(jpath(d.path(), 1), done_path(d.path(), 1)).unwrap();
     w.close_final().unwrap();
@@ -426,7 +426,7 @@ fn b_r03_close_final_repairs_a_journal_that_already_has_its_done_name() {
     assert!(done_path(d.path(), 1).exists());
     // A different file in `done/` is an error and changes nothing.
     let w = journal.create(&gid(2)).unwrap();
-    block_on(w.append(5_002, jb::start(2))).unwrap();
+    common::append(&w, 5_002, jb::start(2)).unwrap();
     fs::write(done_path(d.path(), 2), b"other").unwrap();
     let err = w.close_final().unwrap_err();
     assert!(matches!(err, chess_store::JournalError::WriteFailed { .. }));
@@ -526,8 +526,8 @@ fn one_bad_journal_never_stops_the_others() {
 fn a_journal_with_a_live_lock_is_skipped() {
     let (d, s) = live();
     let w = s.journal().unwrap().create(&gid(1)).unwrap();
-    block_on(w.append(5_001, jb::start(1))).unwrap();
-    block_on(w.append(5_002, jb::mv(0))).unwrap();
+    common::append(&w, 5_001, jb::start(1)).unwrap();
+    common::append(&w, 5_002, jb::mv(0)).unwrap();
     let before = fs::read(jpath(d.path(), 1)).unwrap();
     // A second store handle opens the same directory while the lock is held.
     let second = common::try_open(d.path());
@@ -553,7 +553,7 @@ fn a_journal_of_no_game_is_left_alone_and_an_empty_one_is_removed() {
     // A journal with content for game 40, a header-only one for game 41; neither has a row.
     let journal = s.journal().unwrap();
     let w = journal.create(&gid(40)).unwrap();
-    block_on(w.append(1_000, jb::start(40))).unwrap();
+    common::append(&w, 1_000, jb::start(40)).unwrap();
     drop(w);
     drop(journal.create(&gid(41)).unwrap());
     let content = fs::read(jpath(d.path(), 40)).unwrap();

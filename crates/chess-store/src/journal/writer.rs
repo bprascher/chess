@@ -31,7 +31,7 @@ use crate::datadir::{DataDir, FILE_MODE};
 use crate::error::{JournalError, WriteCause, write_cause};
 use crate::fault;
 use crate::journal::files::{finish_close_final, journal_path};
-use crate::journal::format::{FormatError, JournalRecord, Payload, encode_header, encode_record};
+use crate::journal::format::{FormatError, JournalRecord, Seq, encode_header, encode_record};
 
 /// `probe`: whether a game's journal lock is held right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,7 +235,7 @@ impl JournalWriter {
     }
 
     /// The `seq` the next record will get.
-    pub fn next_seq(&self) -> u64 {
+    pub fn next_seq(&self) -> Seq {
         lock(&self.inner.state).next_seq
     }
 
@@ -248,17 +248,17 @@ impl JournalWriter {
         &self.inner.path
     }
 
-    /// Appends one record and returns its `seq` only after the full sync returned. Runs in one
-    /// blocking task that completes even if this future is dropped; dropping the future
-    /// poisons the writer (the caller cannot know whether the record is durable).
-    pub async fn append(&self, wall_ms: i64, payload: Payload) -> Result<u64, JournalError> {
+    /// Appends one record and returns the provider-assigned sequence only after the full sync.
+    /// The caller's `record.seq` is ignored; sequence ownership remains with the writer. The
+    /// append runs in one blocking task that completes even if this future is dropped; dropping
+    /// the future poisons the writer because the caller cannot know whether the record is durable.
+    pub async fn append(&self, record: JournalRecord) -> Result<Seq, JournalError> {
         let inner = Arc::clone(&self.inner);
         let mut guard = PoisonOnDrop {
             inner: Arc::clone(&inner),
             armed: true,
         };
-        let outcome =
-            tokio::task::spawn_blocking(move || append_blocking(&inner, wall_ms, payload)).await;
+        let outcome = tokio::task::spawn_blocking(move || append_blocking(&inner, record)).await;
         guard.armed = false;
         match outcome {
             Ok(result) => result,
@@ -272,8 +272,8 @@ impl JournalWriter {
     }
 
     /// The same append without a runtime, for code that is already on a blocking thread.
-    pub fn append_blocking(&self, wall_ms: i64, payload: Payload) -> Result<u64, JournalError> {
-        append_blocking(&self.inner, wall_ms, payload)
+    pub fn append_blocking(&self, record: JournalRecord) -> Result<Seq, JournalError> {
+        append_blocking(&self.inner, record)
     }
 
     /// Appends nothing further: moves the file to `journal/done/` (no replace), syncs both
@@ -291,7 +291,7 @@ impl JournalWriter {
     }
 }
 
-fn append_blocking(inner: &Inner, wall_ms: i64, payload: Payload) -> Result<u64, JournalError> {
+fn append_blocking(inner: &Inner, mut record: JournalRecord) -> Result<Seq, JournalError> {
     let mut state = lock(&inner.state);
     if inner.poisoned.load(Ordering::SeqCst) {
         return Err(JournalError::WriteFailed {
@@ -299,12 +299,8 @@ fn append_blocking(inner: &Inner, wall_ms: i64, payload: Payload) -> Result<u64,
         });
     }
     let seq = state.next_seq;
-    let bytes = encode_record(&JournalRecord {
-        seq,
-        wall_ms,
-        payload,
-    })
-    .map_err(|e| JournalError::WriteFailed {
+    record.seq = seq;
+    let bytes = encode_record(&record).map_err(|e| JournalError::WriteFailed {
         cause: match e {
             FormatError::TooLarge => WriteCause::TooLarge,
             FormatError::BadPayload => WriteCause::Io(io::ErrorKind::InvalidInput),

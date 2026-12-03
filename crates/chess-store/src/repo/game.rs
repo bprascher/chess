@@ -14,7 +14,7 @@ use crate::repo::{
     to_i64, uuid_text,
 };
 
-const GAME_SELECT: &str = "SELECT g.uuid, w.uuid, b.uuid, g.matchup, g.mode, g.rated, \
+pub(crate) const GAME_SELECT: &str = "SELECT g.uuid, w.uuid, b.uuid, g.matchup, g.mode, g.rated, \
     g.self_play, g.custom_start, g.start_fen, g.clock_spec, g.white_clock_ms, g.black_clock_ms, \
     g.status, g.result, g.termination, v.uuid, g.eco, g.opening_name, g.started_at, g.ended_at, \
     g.white_time_used_ms, g.black_time_used_ms, g.total_active_ms, g.analysis_used, \
@@ -32,7 +32,7 @@ fn opt_parse<T: std::str::FromStr>(text: Option<String>) -> Result<Option<T>, St
     text.map(|t| parse_text(&t)).transpose()
 }
 
-fn record_from_row(row: &Row<'_>) -> Result<GameRecord, StoreError> {
+pub(crate) fn record_from_row(row: &Row<'_>) -> Result<GameRecord, StoreError> {
     let clock = match row.get::<_, Option<String>>(9)? {
         None => None,
         Some(text) => Some(ClockSpec::from_spec_text(&text).map_err(|_| StoreError::Corrupt)?),
@@ -71,7 +71,7 @@ fn record_from_row(row: &Row<'_>) -> Result<GameRecord, StoreError> {
     })
 }
 
-fn find_game(conn: &Connection, id: GameId) -> Result<Option<GameRecord>, StoreError> {
+pub(crate) fn find_game(conn: &Connection, id: GameId) -> Result<Option<GameRecord>, StoreError> {
     let sql = format!("{GAME_SELECT} WHERE g.uuid = ?1");
     conn.query_row(&sql, [uuid_text(id.as_uuid())], |row| {
         Ok(record_from_row(row))
@@ -87,7 +87,7 @@ pub(crate) fn get_game(conn: &Connection, id: GameId) -> Result<GameRecord, Stor
     })
 }
 
-fn collect(
+pub(crate) fn collect(
     conn: &Connection,
     sql: &str,
     args: &[&dyn rusqlite::ToSql],

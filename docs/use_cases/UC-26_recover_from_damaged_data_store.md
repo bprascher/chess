@@ -66,7 +66,7 @@
 
 | Kind | IDs |
 |---|---|
-| Requirements | DAT-5, DAT-6, NFR-2, NFR-9, UI-12, NFR-10 |
+| Requirements | DAT-5, DAT-8, DAT-6, NFR-2, NFR-9, UI-12, NFR-10 |
 | Functions (functional_decomp v1.0) | F-6.6, F-6.7, F-6.3, F-6.14, F-6.15 |
 | Architecture | See requirements allocation, architecture 10.1. |
 
@@ -78,3 +78,4 @@
 | 0.2 | 2026-10-28 | CR-4: journals are replayed after a restore (DAT-5, UG-21 closed); diagnostic log (NFR-10), confirmation (UI-12). |
 | 0.3 | 2026-10-28 | Consistency pass (requirements Amendment 3, CR-5): baseline references updated to architecture amendment 3 and functional_decomp v0.3; version aligned across the set. Restore limit (extension 5a) and automatic backup (F-6.15) added. |
 | 1.0 | 2026-10-28 | Baselined: approved by the user. Content unchanged from 0.3; references to functional_decomp updated to v1.0. |
+| 1.0, CR-54 note | 2026-12-02 | Requirements CR-54 (B16): DAT-8 added to the requirements trace. Flows unchanged. |

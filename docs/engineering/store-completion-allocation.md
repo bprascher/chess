@@ -60,7 +60,7 @@ I read SDD-chess-store 3.7.2 (every row), 3.11.3 to 3.11.10, section 4 (DD-ST-00
 | 28 | `BackupManager` (24 h rule, keep 3, never touch `bak-v*`/`pre-import-*`), collection of `journal/done/` | 3.11.8, DD-ST-020 | no (C's title) | Verified-copy half done in A | C |
 | 29 | `RestoreService` (copy, replay, finalize in order, slots last, `unrestored/`) | 3.11.10, DD-ST-021 | no (C's title) | Not built | C |
 | 30 | **`RowIo`**: export snapshot, import apply, the five lookups, pre-import copy | 3.11.9, DD-ST-022 | no | Not named in C's acceptance; "archive support" in the title is the only hint | C, now named |
-| 31 | `CreateFreshStore` API (F-A07, **not ruled**) | 3.9.1, CT-ST-016 | no | Not built | C, provisional on Brian's ruling (section 9.4) |
+| 31 | `CreateFreshStore` API (F-A07; D-119/D-127 confirmed by CR-43) | 3.9.1, CT-ST-016 | no | Not built | C, scope confirmed by CR-43; implementation `.3.81.3`, independent review `.3.81.4` |
 | 32 | `StoreError` variants of B, C, D (`Journal`, `Leased`, `Exclusive`, `OtherVersionRunning`, `UnlistedUnfinishedGames`, `VariationAnchor`, `ImportInvariant`, `NotFound` uses) and CT-ST-070 (every variant maps to a catalogue code) | 3.8, DD-ST-023 | no | Part A variants only | Each owner adds its variants; **C** owns CT-ST-070 as the last store task |
 | 33 | Pre-upgrade backup replacement (F-A02, decision (2)) and D-71 any-error refusal (decision (3)) | 3.11.8, 3.9.1 | F-A02 yes | Built as "never replace" and as ENOTSUP/ENOTTY only | **A rework (`.3.6`)**, section 5.1 |
 
@@ -174,7 +174,7 @@ New text: "Journal records per arch 7.6 table; `content_hash` fields; lease 2 s,
 
 ### 5.3 `.3.8` (part C)
 
-New text adds: `RowIo` (export, `apply_import`, the five lookups, pre-import copy, import post-check `ImportInvariant`), `CreateFreshStore` (only after Brian rules F-A07), CT-ST-070, the failure-mode campaign over **all** store commands. `FaultPlan` is **removed** (now D1). Depends on: `.3.7` (kept) and **D4** (added; restore reuses recovery, apply and the void function). Estimate **300 minutes unchanged** `ESTIMATE`.
+New text adds: `RowIo` (export, `apply_import`, the five lookups, pre-import copy, import post-check `ImportInvariant`), `CreateFreshStore` (F-A07 now confirmed under CR-43; the older “only after Brian rules” condition is superseded), CT-ST-070, the failure-mode campaign over **all** store commands. `FaultPlan` is **removed** (now D1). Depends on: `.3.7` (kept) and **D4** (added; restore reuses recovery, apply and the void function). Estimate **300 minutes unchanged** `ESTIMATE`.
 
 ### 5.4 Dependency table
 
@@ -346,6 +346,10 @@ Recommendation A, confidence **Medium**: the only risk is that the `RandomState`
 ### 9.6 What I did not recommend
 
 F-A09 (wording: `SchemaTooNew` writes nothing to `chess.db`, but a read-only open creates empty `-wal` and `-shm` files) is a text fix I made as a dated note in the store SDD. F-A12 and F-A13 need no ruling.
+
+### 9.7 CR-43 / D-127 confirmation (2026-12-01; current disposition)
+
+Brian Prascher confirmed D-127 (Option B) and approved CR-43 Option A, recorded under baseline B9 (bead chess-a0r.3.81). The earlier §9.4 recommendation that `Store::create_fresh` refuse whenever `chess.db` exists is superseded only for an empty/schemaless readable database: `Store::create_fresh` leaves that database in place and completes first launch. It refuses a schema-bearing or unreadable database. D-126 remains unchanged: `Store::open` reports `Missing` when an empty/schemaless DB is found with provenance traces. The applicable trace set-aside still uses a unique `missing-<UTC date>/` destination, with `-2`, `-3` collision suffixes; entries are renamed, never deleted, and no existing destination is reused, merged, or overwritten. The empty database itself is not moved. The historical options and recommendation above are retained; only the prior blanket-refusal rule is superseded. Restore/import treatment of an empty existing database remains open `[UNV]` (store SDD 3.9.1 note 24). Implementation is assigned to `.3.81.3`; independent review to `.3.81.4`.
 
 ## 10. Not analyzed, unverified
 

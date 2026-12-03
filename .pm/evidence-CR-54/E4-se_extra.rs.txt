@@ -1,0 +1,99 @@
+
+// ---------------- SE verification additions (scratch copy only) ----------------
+
+#[test]
+fn se_v5401_kill_every_boundary_schemaless() {
+    let backup = valid_backup();
+    let mut states = 0;
+    for fixture in fixtures() {
+        for (name, n) in boundaries(Db::Schemaless, fixture) {
+            let what = format!("Schemaless {fixture:?} kill {name}@{n}");
+            let dir = TempDir::new().unwrap();
+            build(dir.path(), Db::Schemaless, fixture);
+            let before = manifest(dir.path());
+            kill_at(dir.path(), name, n, &what);
+            check_state(dir.path(), Db::Schemaless, &before, &backup.path, &what);
+            states += 1;
+        }
+    }
+    eprintln!("SE schemaless kill states checked: {states}");
+}
+
+#[test]
+fn se_v5406_real_restore_fixture_import_after_retry_every_split_state() {
+    let backup = valid_backup();
+    for db in [Db::Absent, Db::Empty, Db::Schemaless] {
+        let (mut split, mut imported) = (0, 0);
+        for (name, n) in boundaries(db, Fixture::RealRestore) {
+            let what = format!("{db:?} RealRestore error {name}@{n}");
+            let dir = TempDir::new().unwrap();
+            let root = dir.path();
+            build(root, db, Fixture::RealRestore);
+            inject(root, name, n, &what);
+            let state = manifest(root);
+            if state.contains_key("store.id") || !marking_remains(root, db) {
+                continue;
+            }
+            split += 1;
+            let refused = restore(root, &backup.path);
+            assert!(matches!(refused, Err(StoreError::Corrupt)), "{what}: {refused:?}");
+            assert_eq!(manifest(root), state, "{what}: restore changed files");
+            assert!(matches!(try_open(root), Err(StoreError::Missing)), "{what}");
+            assert_eq!(manifest(root), state, "{what}: refused open changed files");
+            let (opened, _) = create_fresh(root).unwrap();
+            // A backup of the earlier store, wherever it was archived.
+            let mut found = None;
+            for entry in fs::read_dir(root).unwrap() {
+                let d = entry.unwrap().path();
+                if d.file_name().unwrap().to_str().unwrap().starts_with("missing-")
+                    && let Ok(files) = fs::read_dir(d.join("backups"))
+                {
+                    found = found.or(files
+                        .map(|f| f.unwrap().path())
+                        .find(|p| p.extension().is_some_and(|e| e == "db")));
+                }
+            }
+            let archived = found.unwrap_or_else(|| panic!("{what}: no archived backup"));
+            let bytes = fs::read(&archived).unwrap();
+            let scratch = TempDir::new().unwrap();
+            fs::copy(&archived, scratch.path().join("chess.db")).unwrap();
+            let source = open_in(scratch.path()).store;
+            let snap = block_on(source.export_snapshot(Duration::from_secs(2))).unwrap();
+            let ratings = snap.ratings().unwrap();
+            let prefs = snap.preferences().unwrap();
+            let players: Vec<PlayerImport> = snap
+                .players()
+                .unwrap()
+                .into_iter()
+                .map(|player| PlayerImport {
+                    preferences_json: prefs.iter().find(|p| p.player == player.id).map(|p| p.json.clone()),
+                    ratings: ratings.iter().filter(|r| r.player == player.id).cloned().collect(),
+                    player,
+                    merge: Merge::Insert,
+                })
+                .collect();
+            let games: Vec<GameImport> = snap
+                .games()
+                .unwrap()
+                .into_iter()
+                .map(|game| GameImport {
+                    moves: snap.moves(game.id).unwrap(),
+                    evals: snap.evals(game.id).unwrap(),
+                    tags: snap.tags(game.id).unwrap(),
+                    variations: snap.variations(game.id).unwrap(),
+                    game,
+                    merge: Merge::Insert,
+                })
+                .collect();
+            let want = (players.len(), games.len());
+            assert!(want.0 > 0, "{what}: empty backup");
+            let out = block_on(opened.store.apply_import(ImportPlan { players, games }))
+                .unwrap_or_else(|e| panic!("{what}: import {e:?}"));
+            assert_eq!((out.players_inserted as usize, out.games_inserted as usize), want, "{what}");
+            assert_eq!(fs::read(&archived).unwrap(), bytes, "{what}");
+            imported += 1;
+        }
+        eprintln!("SE {db:?}: split states {split}, import ok {imported}");
+        assert!(split > 0);
+    }
+}

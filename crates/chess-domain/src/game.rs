@@ -650,6 +650,9 @@ impl Game {
             }
             Fact::DrawOffer { by } => {
                 self.gate(&[S::AwaitingMove])?;
+                if self.setup.matchup == Matchup::ComputerComputer {
+                    return Err(ReplayError::WrongState { state: self.state });
+                }
                 self.pending_offer = Some(*by);
                 self.state = S::DrawOffered;
                 Ok(())

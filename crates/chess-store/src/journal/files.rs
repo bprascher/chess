@@ -21,7 +21,20 @@ use crate::journal::reader::scan_bytes;
 /// `hard_link` then `remove_file`: moves `src` to `dst` and never replaces `dst`.
 pub(crate) fn move_no_replace(src: &Path, dst: &Path) -> io::Result<()> {
     fs::hard_link(src, dst)?;
-    fs::remove_file(src)
+    remove_if_present(src).map(drop)
+}
+
+fn remove_if_present(path: &Path) -> io::Result<bool> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn source_disappeared(error: &io::Error, source: &Path) -> bool {
+    error.kind() == io::ErrorKind::NotFound
+        && matches!(fs::symlink_metadata(source), Err(e) if e.kind() == io::ErrorKind::NotFound)
 }
 
 /// True when both names are the same **regular** file (same device and inode). A link is never
@@ -196,19 +209,41 @@ pub(crate) fn settle_rebase_files_at(
     store: Uuid,
     journal_seq: Option<u64>,
 ) -> io::Result<Settled> {
-    let jnl = journal_path(journal_dir, game);
     let rebase = rebase_path(journal_dir, game);
     if fs::symlink_metadata(&rebase).is_err() {
         return Ok(Settled::Nothing);
     }
+    settle_present_rebase(journal_dir, game, store, journal_seq, &rebase)
+}
+
+fn settle_present_rebase(
+    journal_dir: &Path,
+    game: Uuid,
+    store: Uuid,
+    journal_seq: Option<u64>,
+    rebase: &Path,
+) -> io::Result<Settled> {
+    // A creator that loses the lock on its new `.rebase` can unlink it after this
+    // caller found and locked it. Only the missing source is routine (FIND-D4F-R03).
+    let jnl = journal_path(journal_dir, game);
     if fs::symlink_metadata(&jnl).is_ok() {
-        fs::remove_file(&rebase)?;
+        if !remove_if_present(rebase)? {
+            return Ok(Settled::Nothing);
+        }
         sync_dir(journal_dir)?;
         return Ok(Settled::RemovedStaleRebase);
     }
-    let bytes = fs::read(&rebase)?;
+    let bytes = match fs::read(rebase) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Settled::Nothing),
+        Err(e) => return Err(e),
+    };
     if rebase_is_complete(&bytes, game, store, journal_seq) {
-        move_no_replace(&rebase, &jnl)?;
+        match move_no_replace(rebase, &jnl) {
+            Ok(()) => {}
+            Err(e) if source_disappeared(&e, rebase) => return Ok(Settled::Nothing),
+            Err(e) => return Err(e),
+        }
         sync_dir(journal_dir)?;
         return Ok(Settled::RenamedIntoPlace);
     }
@@ -217,20 +252,25 @@ pub(crate) fn settle_rebase_files_at(
     let mut k = 1u32;
     let aside = loop {
         let dst = dir.join(format!("{}.{k}.rebase", game.hyphenated()));
-        match fs::hard_link(&rebase, &dst) {
+        match fs::hard_link(rebase, &dst) {
             Ok(()) => break dst,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 // A crash between the link and the removal leaves the same file under both
                 // names: finish that move instead of making a second copy.
-                if same_file(&rebase, &dst)? {
-                    break dst;
+                match same_file(rebase, &dst) {
+                    Ok(true) => break dst,
+                    Ok(false) => k += 1,
+                    Err(e) if source_disappeared(&e, rebase) => {
+                        return Ok(Settled::Nothing);
+                    }
+                    Err(e) => return Err(e),
                 }
-                k += 1;
             }
+            Err(e) if source_disappeared(&e, rebase) => return Ok(Settled::Nothing),
             Err(e) => return Err(e),
         }
     };
-    fs::remove_file(&rebase)?;
+    remove_if_present(rebase)?;
     sync_dir(journal_dir)?;
     sync_dir(&dir)?;
     Ok(Settled::MovedAsideIncomplete { damaged: aside })
@@ -336,6 +376,32 @@ mod tests {
         move_no_replace(&src, &dst).unwrap();
         assert!(!src.exists());
         assert_eq!(fs::read(&dst).unwrap(), b"new");
+    }
+
+    #[test]
+    fn settle_treats_a_rebase_unlinked_after_discovery_as_absent() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (game, store) = (Uuid::from_u128(7), Uuid::from_u128(8));
+        let rebase = rebase_path(dir.path(), game);
+        fs::write(&rebase, b"in flight").unwrap();
+        let file = fs::File::open(&rebase).unwrap();
+        file.try_lock().unwrap();
+        fs::remove_file(&rebase).unwrap();
+
+        // Call the post-discovery portion after unlinking a locked file. Exercise the read
+        // path and the stale-rebase removal path where the name disappeared in the same way.
+        assert_eq!(
+            settle_present_rebase(dir.path(), game, store, None, &rebase).unwrap(),
+            Settled::Nothing
+        );
+        let journal = journal_path(dir.path(), game);
+        fs::write(&journal, b"live journal").unwrap();
+        assert_eq!(
+            settle_present_rebase(dir.path(), game, store, None, &rebase).unwrap(),
+            Settled::Nothing
+        );
+        assert_eq!(fs::read(journal).unwrap(), b"live journal");
+        assert!(!damaged_dir(dir.path()).exists());
     }
 
     fn start(game: Uuid) -> Payload {

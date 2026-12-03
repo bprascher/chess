@@ -127,6 +127,32 @@ pub const D5_FAILPOINTS: &[&str] = &[
     "job.before_commit",
 ];
 
+/// Part C (DD-ST-021, DD-ST-022): the kill and error points of the restore swap and of the
+/// import, and the full syncs of the restore. `restore.after_replay` and `restore.before_rename`
+/// are in the SDD list; these are not (reported as an SDD gap, like the D1 and D5 names).
+/// `restore.after_aside`: the old database is linked aside and the new one is not in place.
+/// `restore.after_rename`: the new database is in place and the journals of `unrestored/` are
+/// not yet moved. `import.after_pre_import`: the verified pre-import copy exists and the import
+/// transaction has not begun. `import.before_commit`: all rows are written, nothing is
+/// committed (CT-ST-007 style).
+#[cfg(feature = "test-support")]
+pub const PART_C_FAILPOINTS: &[&str] = &[
+    "restore.after_aside",
+    "restore.after_rename",
+    "restore.unlink_old_wal",
+    "restore.unlink_old_shm",
+    "restore.rename_staged",
+    "sync.restore_file",
+    "sync.restore_dir",
+    "import.after_pre_import",
+    "import.before_commit",
+    // D-158 (`create_fresh`): after the archive directory is reserved, after each rename of
+    // the set-aside, and each of its full directory syncs.
+    "set_aside.after_reserve",
+    "set_aside.after_rename",
+    "set_aside.sync",
+];
+
 /// Every registered failpoint name.
 #[cfg(feature = "test-support")]
 pub fn all() -> impl Iterator<Item = &'static str> {
@@ -136,6 +162,7 @@ pub fn all() -> impl Iterator<Item = &'static str> {
         .chain(CT_NAMED_FAILPOINTS)
         .chain(D1_FAILPOINTS)
         .chain(D5_FAILPOINTS)
+        .chain(PART_C_FAILPOINTS)
         .copied()
 }
 

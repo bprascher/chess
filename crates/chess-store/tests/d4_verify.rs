@@ -397,50 +397,53 @@ fn b_r05_an_incomplete_rebase_is_moved_aside_and_the_game_rebuilt_at_startup() {
 
 // ------------------------------------- the `Start` rebuilt from a row with a computer and a clock
 
-/// The rebase of a game whose journal is gone builds its `Start` from the row (3.9.2, RR-A-1
-/// (a)): the seat kinds (a computer among them), the matchup code and the clock come from the
-/// `GAME` row and the `PLAYER` rows. Coverage found `SeatKind::Computer` and the clock branch
-/// of `start_from_row` unexercised.
+/// Rebase synthesizes `Start` from the `GAME` and `PLAYER` rows (3.9.2, RR-A-1 (a)). Both
+/// mixed seat orders use `hc` (N10), while the seat identities and kinds retain their order.
 #[test]
-fn the_start_rebuilt_from_a_row_carries_a_computer_seat_and_the_clock() {
+fn the_rebuilt_start_preserves_seats_matchup_and_clock() {
+    use SeatKind::{Computer, Human};
     use chess_domain::{Matchup, Mode};
-    use chess_store::journal::format::{SeatKind, StartPayload, UuidText};
-    let (d, s) = d4_support::world();
-    let mut new = common::new_game(
-        1,
-        common::pid(1),
-        common::pid(10),
-        Matchup::HumanComputer,
-        Mode::Strict,
-    );
-    new.clock = Some(common::blitz());
-    block_on(s.start_game(new)).unwrap();
-    let Payload::Start(base) = jb::start(1) else {
-        panic!()
-    };
-    let start = Payload::Start(StartPayload {
-        black: UuidText(Uuid::from_u128(10)),
-        black_kind: SeatKind::Computer,
-        matchup: "hc".into(),
-        ..base
-    });
-    let records = write_journal(&s, 1, vec![start, jb::mv(0), jb::mv(1)]);
-    apply(&s, 1, records);
-    fs::remove_file(jpath(d.path(), 1)).unwrap();
-    let (writer, recovered) = resume(&s, 1).unwrap();
-    assert!(recovered.report.rebased, "{:?}", recovered.report);
-    let Some(Payload::Start(built)) = recovered.records.first().map(|r| r.payload.clone()) else {
-        panic!("{:?}", recovered.records.first());
-    };
-    assert_eq!(built.white_kind, SeatKind::Human);
-    assert_eq!(built.black_kind, SeatKind::Computer);
-    assert_eq!(built.matchup, "hc");
-    assert_eq!(built.black, UuidText(Uuid::from_u128(10)));
-    assert_eq!(
-        built.clock_spec,
-        chess_store::journal::format::ClockText::parse("300+2")
-    );
-    assert!(writer.is_some());
+    use chess_store::journal::format::{ClockText, SeatKind, UuidText};
+
+    for (white, black, white_kind, black_kind, matchup, code) in [
+        (1, 2, Human, Human, Matchup::HumanHuman, "hh"),
+        (1, 10, Human, Computer, Matchup::HumanComputer, "hc"),
+        (10, 1, Computer, Human, Matchup::HumanComputer, "hc"),
+        (10, 11, Computer, Computer, Matchup::ComputerComputer, "cc"),
+    ] {
+        let (d, s) = d4_support::world();
+        let mut new = common::new_game(
+            1,
+            common::pid(white),
+            common::pid(black),
+            matchup,
+            Mode::Strict,
+        );
+        new.clock = Some(common::blitz());
+        block_on(s.start_game(new)).unwrap();
+        let Payload::Start(mut start) =
+            d4_support::start_for(1, white, black, white_kind, black_kind)
+        else {
+            panic!()
+        };
+        start.clock_spec = ClockText::parse("300+2");
+        let records = write_journal(&s, 1, vec![Payload::Start(start), jb::mv(0), jb::mv(1)]);
+        apply(&s, 1, records);
+        fs::remove_file(jpath(d.path(), 1)).unwrap();
+
+        let (writer, recovered) = resume(&s, 1).unwrap();
+        assert!(recovered.report.rebased, "{:?}", recovered.report);
+        let Some(Payload::Start(built)) = recovered.records.first().map(|r| &r.payload) else {
+            panic!("{:?}", recovered.records.first());
+        };
+        assert_eq!(built.matchup, code);
+        assert_eq!(built.white_kind, white_kind);
+        assert_eq!(built.black_kind, black_kind);
+        assert_eq!(built.white, UuidText(Uuid::from_u128(white)));
+        assert_eq!(built.black, UuidText(Uuid::from_u128(black)));
+        assert_eq!(built.clock_spec, ClockText::parse("300+2"));
+        assert!(writer.is_some());
+    }
 }
 
 // ------------------------------------------------ observed: a `Voided` after an applied `GameEnd`

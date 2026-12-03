@@ -171,7 +171,7 @@ pub fn write_journal(s: &Store, n: u128, payloads: Vec<Payload>) -> Vec<JournalR
     for (i, payload) in payloads.into_iter().enumerate() {
         let seq = u64::try_from(i).unwrap() + 1;
         let record = rec(seq, payload);
-        let got = block_on(writer.append(record.wall_ms, record.payload.clone())).unwrap();
+        let got = block_on(writer.append(record.clone())).unwrap();
         assert_eq!(got, seq);
         out.push(record);
     }

@@ -28,6 +28,9 @@ use crate::thread::{Applier, MonotonicClock, StoreThread, instant_clock};
 mod d3;
 mod d4;
 mod d5;
+mod fresh;
+mod part_c;
+pub use fresh::SetAside;
 
 /// The injected wall clock, Unix epoch milliseconds (IFR-ST-05).
 pub type WallClock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -89,7 +92,7 @@ impl StoreOptions {
     }
 }
 
-fn system_wall_ms() -> i64 {
+pub(crate) fn system_wall_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -174,6 +177,14 @@ impl Store {
         // reported, never an error of the open.
         let mut report = opened.report;
         report.recovery = crate::journal::recover::startup(&store).await;
+        // DD-ST-020: a store created by this very open holds nothing to back up, and a copy of
+        // an empty schema would postpone the first real backup by 24 h (and would read as a
+        // trace of a lost store). The first backup is taken by the next start-up.
+        if !report.first_launch
+            && let Err(error) = store.maybe_auto_backup().await
+        {
+            tracing::warn!(?error, "automatic store backup failed");
+        }
         Ok(OpenedStore { store, report })
     }
 
@@ -208,6 +219,22 @@ impl Store {
         tokio::task::spawn_blocking(move || pool.with(f))
             .await
             .map_err(|_| StoreError::Internal)?
+    }
+
+    /// DD-ST-020: best-effort automatic backup after startup. A live peer suppresses it; a
+    /// backup failure is logged by `open` and never prevents the store from starting.
+    async fn maybe_auto_backup(&self) -> Result<(), StoreError> {
+        let data = self.inner.data_dir.clone();
+        let owner = self.inner.process.owner();
+        let now = (self.inner.clock)();
+        self.read(move |conn| {
+            if !coord::other_live(conn, &owner, now, &pid_alive)?.is_empty() {
+                return Ok(());
+            }
+            crate::backup::maybe_auto_backup(&data)
+                .map_err(|cause| StoreError::BackupFailed { cause })
+        })
+        .await
     }
 
     // ---- Players (W) ----
@@ -340,10 +367,21 @@ impl Store {
         request: FinalizeRequest,
     ) -> Result<FinalizeOutcome, StoreError> {
         let ctx = self.inner.data_dir.db_path();
-        self.write_after_flush(vec![request.game], move |conn| {
-            finalize::finalize_game(conn, &request, &ctx)
-        })
-        .await
+        // The app calls this after the GameEnd journal append is durable. Keep this point before
+        // D-152's backlog drain so a kill exercises recovery from the acknowledged journal.
+        lifecycle::fault_check("finalize.after_journal_end", &ctx)?;
+        let write_ctx = ctx.clone();
+        let outcome = self
+            .write_after_flush(vec![request.game], move |conn| {
+                finalize::finalize_game(conn, &request, &write_ctx)
+            })
+            .await?;
+        // The app's next step is close_final; this boundary is after the transaction committed
+        // and before the caller can rename the journal.
+        if matches!(outcome, FinalizeOutcome::Finalized { .. }) {
+            lifecycle::fault_check("finalize.after_commit_before_rename", &ctx)?;
+        }
+        Ok(outcome)
     }
 
     /// Aborts a game (the finalize without rating work); sets the hash.
@@ -381,6 +419,8 @@ impl Store {
     ) -> Result<(), StoreError> {
         let clock = Arc::clone(&self.inner.clock);
         let ctx = self.inner.data_dir.db_path();
+        let failpoint_ctx = ctx.clone();
+        let has_voids = !voids.is_empty();
         let games = voids.iter().map(|spec| spec.game).collect();
         self.write_after_flush(games, move |conn| {
             lifecycle::reset_player(
@@ -392,7 +432,12 @@ impl Store {
                 &ctx,
             )
         })
-        .await
+        .await?;
+        // The app appends Voided records only when this reset actually voids games.
+        if has_voids {
+            lifecycle::fault_check("reset.after_commit_before_voided_record", &failpoint_ctx)?;
+        }
+        Ok(())
     }
 
     /// ELO-1 for the given Players, both tracks; an empty answer means the invariant holds.

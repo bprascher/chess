@@ -1,0 +1,17 @@
+warning: chess-rules@0.0.0: ECO table: 3865 rows, 3865 positions, 0 duplicate positions
+   Compiling chess-domain v0.0.0 (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/export/crates/chess-domain)
+   Compiling chess-store v0.0.0 (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/export/crates/chess-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.53s
+     Running tests/zz_probe2.rs (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/tgt/debug/deps/zz_probe2-c84cf2c56f63a115)
+
+running 3 tests
+open=Err(Missing) create_fresh=Err(StoreExists)
+test probe2_zero_length_db_with_wal_is_a_dead_end ... ok
+rebase locked: create_fresh=Ok(())
+test probe2_lock_on_rebase_file_is_not_seen ... ok
+slow result: Err(Unavailable { cause: Io(NotFound) })
+new id b96866d2-907b-422a-994d-e85fe969e096; id in root now None; wal in root true
+test probe2_two_start_fresh_calls_overlapping ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 4.13s
+

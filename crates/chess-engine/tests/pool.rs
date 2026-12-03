@@ -123,6 +123,55 @@ async fn ct_en_034_shutdown_is_bounded_by_the_grace_period_and_kills_a_stubborn_
     assert_eq!(p.computer_count(), 0);
 }
 
+/// NF-07: pool shutdown must wait for stubborn engines in parallel, not serially.
+#[tokio::test]
+async fn nf_07_shutdown_waits_for_quit_ignoring_engines_in_parallel() {
+    const ENGINE_COUNT: usize = 4;
+    let mut cfg = fast_cfg();
+    cfg.shutdown_grace = Duration::from_millis(300);
+    let sp = ScriptedSpawner::new(Scripted {
+        ignore_quit: true,
+        ..Scripted::default()
+    });
+    let p = EnginePool::new(
+        cfg.clone(),
+        located(chess_engine::BinarySource::Override),
+        Arc::clone(&sp) as Arc<dyn Spawner>,
+    )
+    .unwrap();
+
+    let mut handles = Vec::with_capacity(ENGINE_COUNT);
+    for game in 1..=ENGINE_COUNT as u128 {
+        let handle = p
+            .computer_side(key(game, Side::White), personality())
+            .unwrap();
+        handle.warm().await.unwrap();
+        assert_eq!(handle.health(), Health::Ready);
+        handles.push(handle);
+    }
+    assert_eq!(sp.shared.spawns(), ENGINE_COUNT);
+    assert_eq!(sp.shared.alive(), ENGINE_COUNT);
+
+    let grace = cfg.shutdown_grace;
+    let bound = grace * 2 + Duration::from_millis(200);
+    let sequential_lower_bound = grace * ENGINE_COUNT as u32;
+    assert!(
+        bound < sequential_lower_bound,
+        "the chosen bound must distinguish parallel from sequential shutdown"
+    );
+
+    let started = Instant::now();
+    p.shutdown().await;
+    let elapsed = started.elapsed();
+
+    assert_eq!(sp.shared.alive(), 0, "all child engines must be dead");
+    assert_eq!(p.computer_count(), 0);
+    assert!(
+        elapsed < bound,
+        "{ENGINE_COUNT} engines should finish within two shutdown graces plus margin ({bound:?}); elapsed {elapsed:?}"
+    );
+}
+
 #[tokio::test]
 async fn ct_en_035_a_failed_instance_does_not_affect_another() {
     let crash = Scripted {

@@ -86,10 +86,84 @@ fn crash_child_entry() {
         "upgrade_v2" => {
             block_on(Store::open(options(Path::new(&dir)).with_migrator(v2()))).map(|_| ())
         }
+        "auto_backup" => block_on(Store::open(options(Path::new(&dir)))).map(|_| ()),
         other => panic!("unknown scenario {other}"),
     };
     // Reaching here means no `Kill` fired. A refusal from an injected error is a normal end.
     assert!(result.is_ok(), "scenario ended with {result:?}");
+}
+
+/// CT-ST-040 / GATE-109 condition 3: the automatic backup is durable before its post-copy
+/// failpoint, and a completed move remains present after the child is killed and the store is
+/// reopened.
+#[test]
+fn backup_after_copy_kill_preserves_a_completed_move() {
+    use chess_domain::{Matchup, Mode};
+    use chess_store::journal::format::JournalRecord;
+    use common::{gid, human, new_game, pid};
+
+    let dir = TempDir::new().unwrap();
+    let opened = block_on(Store::open(options(dir.path()))).unwrap();
+    let store = opened.store;
+    block_on(store.register_player(human(1, "White"))).unwrap();
+    block_on(store.register_player(human(2, "Black"))).unwrap();
+    block_on(store.start_game(new_game(
+        50,
+        pid(1),
+        pid(2),
+        Matchup::HumanHuman,
+        Mode::Strict,
+    )))
+    .unwrap();
+
+    let journal = store.journal().unwrap();
+    let writer = journal.create(&gid(50)).unwrap();
+    let payloads = [common::jb::start(50), common::jb::mv(0)];
+    let mut records = Vec::new();
+    for (index, payload) in payloads.into_iter().enumerate() {
+        let wall_ms = 10_000 + i64::try_from(index).unwrap();
+        let seq = common::append(&writer, wall_ms, payload.clone()).unwrap();
+        records.push(JournalRecord {
+            seq,
+            wall_ms,
+            payload,
+        });
+    }
+    block_on(store.apply_records(gid(50), records)).unwrap();
+    drop(writer);
+    block_on(store.deregister_process()).unwrap();
+    drop(store);
+
+    let automatic = dir.path().join("backups");
+    for entry in fs::read_dir(&automatic).unwrap() {
+        fs::remove_file(entry.unwrap().path()).unwrap();
+    }
+    assert_eq!(
+        run_child("auto_backup", dir.path(), "backup.after_copy=kill"),
+        killed_at("backup.after_copy")
+    );
+
+    let copies: Vec<_> = fs::read_dir(&automatic)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(copies.len(), 1);
+    let backup = Connection::open(&copies[0]).unwrap();
+    let moves: i64 = backup
+        .query_row(
+            "SELECT count(*) FROM move WHERE game_id = (SELECT id FROM game WHERE uuid = ?1)",
+            [gid(50).as_uuid().hyphenated().to_string()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(moves, 1, "the verified copy contains the completed move");
+    drop(backup);
+
+    let reopened = block_on(Store::open(options(dir.path()))).unwrap();
+    assert_eq!(
+        block_on(reopened.store.game_moves(gid(50))).unwrap().len(),
+        1
+    );
 }
 
 // ----------------------------------------------------------------------------- the parent

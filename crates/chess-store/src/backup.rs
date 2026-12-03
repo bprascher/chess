@@ -6,12 +6,200 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OpenFlags};
 
 use crate::datadir::{create_new_0600, sqlite_path};
 use crate::error::BackupCause;
 use crate::fault;
+
+const AUTO_BACKUP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+const AUTO_BACKUP_KEEP: usize = 3;
+
+/// Runs the internal automatic-backup policy (DD-ST-020, D-35). A verified copy of any kind
+/// younger than 24 hours satisfies the cadence. The automatic namespace is the only one this
+/// function prunes; pre-upgrade and pre-import files are never removed here.
+pub(crate) fn maybe_auto_backup(data: &crate::datadir::DataDir) -> Result<(), BackupCause> {
+    let now = SystemTime::now();
+    let newest = newest_verified_backup(data);
+    let backup = if newest.as_ref().is_some_and(|(_, modified)| {
+        now.duration_since(*modified).unwrap_or_default() < AUTO_BACKUP_INTERVAL
+    }) {
+        newest.map(|(path, _)| path)
+    } else {
+        let db_dir = data.backups_dir();
+        fs::create_dir_all(&db_dir).map_err(|e| BackupCause::Io(e.kind()))?;
+        let stamp = now
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let target = db_dir.join(format!("chess-{stamp:020}.db"));
+        // `VACUUM INTO` writes only the destination, but SQLite rejects the statement on a
+        // query-only/read-only handle. Use a separate connection to the source database; it
+        // does not participate in the store's write thread or run any source mutation.
+        let source = Connection::open_with_flags(
+            sqlite_path(&data.db_path()),
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|_| BackupCause::CopyFailed)?;
+        source
+            .busy_timeout(Duration::from_secs(5))
+            .map_err(|_| BackupCause::CopyFailed)?;
+        write_verified_copy(&source, &target)?;
+        fault::check("backup.after_copy", &target).map_err(|e| BackupCause::Io(e.kind()))?;
+        Some(target)
+    };
+    prune_automatic_backups(&data.backups_dir())?;
+    if let Some(backup) = backup {
+        collect_done_journals(data, &backup);
+    }
+    Ok(())
+}
+
+fn candidate_backups(data: &crate::datadir::DataDir) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Ok(entries) = fs::read_dir(data.backups_dir()) {
+        paths.extend(entries.flatten().filter_map(|entry| {
+            let path = entry.path();
+            let name = entry.file_name();
+            (name.to_string_lossy().starts_with("chess-")
+                && path.extension().is_some_and(|ext| ext == "db"))
+            .then_some(path)
+        }));
+    }
+    if let Ok(entries) = fs::read_dir(data.root()) {
+        paths.extend(entries.flatten().filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            (name.starts_with("chess.db.bak-v") || name.starts_with("chess.db.pre-import-"))
+                .then_some(entry.path())
+        }));
+    }
+    paths
+}
+
+fn newest_verified_backup(data: &crate::datadir::DataDir) -> Option<(PathBuf, SystemTime)> {
+    let latest = crate::migrate::Migrator::embedded().latest();
+    candidate_backups(data)
+        .into_iter()
+        .filter_map(|path| {
+            let modified = fs::metadata(&path).ok()?.modified().ok()?;
+            let conn =
+                Connection::open_with_flags(sqlite_path(&path), OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .ok()?;
+            if !is_supported_store_schema(&conn, latest) {
+                return None;
+            }
+            let quick_check: String = conn
+                .pragma_query_value(None, "quick_check", |row| row.get(0))
+                .ok()?;
+            (quick_check == "ok").then_some((path, modified))
+        })
+        .max_by_key(|(_, modified)| *modified)
+}
+
+/// A cadence candidate must be a schema version this build can restore, not merely any valid
+/// SQLite file. Versioned older store backups remain eligible for the restore migration path.
+fn is_supported_store_schema(conn: &Connection, latest: u32) -> bool {
+    let version: i64 = match conn.pragma_query_value(None, "user_version", |row| row.get(0)) {
+        Ok(version) => version,
+        Err(_) => return false,
+    };
+    if version <= 0 || version > i64::from(latest) {
+        return false;
+    }
+    let core_tables: i64 = match conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('player','game')",
+        [],
+        |row| row.get(0),
+    ) {
+        Ok(count) => count,
+        Err(_) => return false,
+    };
+    core_tables == 2
+}
+
+fn prune_automatic_backups(dir: &Path) -> Result<(), BackupCause> {
+    let mut paths: Vec<_> = fs::read_dir(dir)
+        .map_err(|e| BackupCause::Io(e.kind()))?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            (name.to_string_lossy().starts_with("chess-")
+                && entry.path().extension().is_some_and(|ext| ext == "db"))
+            .then_some(entry.path())
+        })
+        .collect();
+    paths.sort_by_key(|path| {
+        fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .unwrap_or(UNIX_EPOCH)
+    });
+    let excess = paths.len().saturating_sub(AUTO_BACKUP_KEEP);
+    for path in paths.into_iter().take(excess) {
+        fs::remove_file(path).map_err(|e| BackupCause::Io(e.kind()))?;
+    }
+    Ok(())
+}
+
+/// A done journal is redundant only when the freshly verified backup has the same terminal
+/// state and sequence. Any uncertainty keeps the journal. This is intentionally best effort:
+/// collection failure never invalidates a completed backup.
+fn collect_done_journals(data: &crate::datadir::DataDir, backup: &Path) {
+    let Ok(store_id) = data.read_store_id() else {
+        return;
+    };
+    let Some(store_id) = store_id else { return };
+    let Ok(db) = Connection::open_with_flags(sqlite_path(backup), OpenFlags::SQLITE_OPEN_READ_ONLY)
+    else {
+        return;
+    };
+    let done = data.journal_done_dir();
+    let Ok(entries) = fs::read_dir(&done) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !metadata.file_type().is_file() {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Ok(game) = uuid::Uuid::parse_str(stem) else {
+            continue;
+        };
+        let Ok(scan) = crate::journal::scan_file(&path, game, store_id.store_uuid) else {
+            continue;
+        };
+        let Some(last) = scan.records.last() else {
+            continue;
+        };
+        if !matches!(
+            &last.payload,
+            crate::journal::Payload::GameEnd(_)
+                | crate::journal::Payload::Abort(_)
+                | crate::journal::Payload::Voided(_)
+        ) {
+            continue;
+        }
+        let matches = db.query_row(
+            "SELECT status, journal_seq FROM game WHERE uuid = ?1",
+            [game.hyphenated().to_string()],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        );
+        let same_terminal = matches.is_ok_and(|(status, seq)| {
+            matches!(status.as_str(), "completed" | "aborted" | "voided")
+                && u64::try_from(seq).ok() == Some(last.seq)
+        });
+        if same_terminal && let Err(error) = fs::remove_file(&path) {
+            tracing::warn!(kind = ?error.kind(), "could not collect a backed-up journal");
+        }
+    }
+}
 
 /// The temp-name stem for a pre-upgrade copy (D-108): `chess.db.bak-v<N>` becomes
 /// `chess.db.tmp-bak-v<N>`. A name that does not follow that pattern (tests pass other names)
@@ -184,6 +372,273 @@ mod tests {
             .unwrap();
         conn.pragma_update(None, "user_version", version).unwrap();
         conn
+    }
+
+    fn automatic_fixture() -> (TempDir, crate::datadir::DataDir) {
+        let dir = TempDir::new().unwrap();
+        let data = crate::datadir::DataDir::new(dir.path());
+        data.ensure().unwrap();
+        let conn = Connection::open(data.db_path()).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t (x); INSERT INTO t VALUES (1); \
+             CREATE TABLE player (id INTEGER PRIMARY KEY, uuid TEXT); \
+             CREATE TABLE game (id INTEGER PRIMARY KEY, uuid TEXT, status TEXT, journal_seq INTEGER);",
+        )
+            .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        drop(conn);
+        (dir, data)
+    }
+
+    #[test]
+    fn automatic_backup_is_verified_and_runs_again_only_after_24_hours() {
+        let (_dir, data) = automatic_fixture();
+        maybe_auto_backup(&data).unwrap();
+        let first = fs::read_dir(data.backups_dir())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        verify_copy(&first, 1).unwrap();
+        maybe_auto_backup(&data).unwrap();
+        assert_eq!(
+            fs::read_dir(data.backups_dir()).unwrap().count(),
+            1,
+            "a verified copy younger than 24 h satisfies the cadence"
+        );
+
+        let old = SystemTime::now() - AUTO_BACKUP_INTERVAL - Duration::from_secs(1);
+        let times = fs::FileTimes::new().set_modified(old);
+        File::options()
+            .write(true)
+            .open(&first)
+            .unwrap()
+            .set_times(times)
+            .unwrap();
+        maybe_auto_backup(&data).unwrap();
+        assert_eq!(fs::read_dir(data.backups_dir()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn an_empty_sqlite_candidate_does_not_satisfy_the_backup_cadence() {
+        let (_dir, data) = automatic_fixture();
+        let empty = data.backups_dir().join("chess-00000000000000000001.db");
+        drop(Connection::open(&empty).unwrap());
+        let check = Connection::open_with_flags(&empty, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let quick_check: String = check
+            .pragma_query_value(None, "quick_check", |row| row.get(0))
+            .unwrap();
+        assert_eq!(quick_check, "ok");
+        assert!(!is_supported_store_schema(
+            &check,
+            crate::migrate::Migrator::embedded().latest()
+        ));
+        drop(check);
+
+        maybe_auto_backup(&data).unwrap();
+
+        let (newest, _) = newest_verified_backup(&data).unwrap();
+        assert_ne!(
+            newest, empty,
+            "empty SQLite file was accepted as a fresh backup"
+        );
+        let verified =
+            Connection::open_with_flags(&newest, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert!(is_supported_store_schema(
+            &verified,
+            crate::migrate::Migrator::embedded().latest()
+        ));
+    }
+
+    #[test]
+    fn an_older_supported_store_schema_remains_backup_eligible() {
+        let dir = TempDir::new().unwrap();
+        let older = Connection::open(dir.path().join("older.db")).unwrap();
+        older
+            .execute_batch(
+                "CREATE TABLE player (id INTEGER PRIMARY KEY, uuid TEXT); \
+                 CREATE TABLE game (id INTEGER PRIMARY KEY, uuid TEXT);",
+            )
+            .unwrap();
+        older.pragma_update(None, "user_version", 1).unwrap();
+
+        assert!(is_supported_store_schema(&older, 2));
+    }
+
+    #[test]
+    fn automatic_retention_prunes_only_automatic_backups_to_three() {
+        let (_dir, data) = automatic_fixture();
+        let source = Connection::open(data.db_path()).unwrap();
+        for index in 0..4 {
+            write_verified_copy(
+                &source,
+                &data.backups_dir().join(format!("chess-{index:020}.db")),
+            )
+            .unwrap();
+        }
+        fs::write(data.root().join("chess.db.bak-v1"), b"preserve").unwrap();
+        fs::write(data.root().join("chess.db.pre-import-1"), b"preserve").unwrap();
+        maybe_auto_backup(&data).unwrap();
+        let names: Vec<_> = fs::read_dir(data.backups_dir())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names.len(), 3);
+        assert!(data.root().join("chess.db.bak-v1").exists());
+        assert!(data.root().join("chess.db.pre-import-1").exists());
+    }
+
+    /// DD-ST-020: a copy 25 h old no longer satisfies the cadence (the interval is 24 h, not
+    /// more), and the pruning keeps the **newest** three, not the oldest.
+    #[test]
+    fn a_25_hour_old_copy_triggers_a_backup_and_pruning_keeps_the_newest() {
+        let (_dir, data) = automatic_fixture();
+        let source = Connection::open(data.db_path()).unwrap();
+        let day = Duration::from_secs(24 * 60 * 60);
+        for index in 0..4u64 {
+            let path = data.backups_dir().join(format!("chess-{index:020}.db"));
+            write_verified_copy(&source, &path).unwrap();
+            // index 3 is 25 h old, index 2 is 2 days old, and so on.
+            let age = Duration::from_secs(25 * 60 * 60) + day * u32::try_from(3 - index).unwrap();
+            File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(SystemTime::now() - age))
+                .unwrap();
+        }
+        maybe_auto_backup(&data).unwrap();
+        let mut names: Vec<String> = fs::read_dir(data.backups_dir())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), 3, "{names:?}");
+        assert!(
+            !names.contains(&format!("chess-{:020}.db", 0))
+                && !names.contains(&format!("chess-{:020}.db", 1)),
+            "the two oldest are pruned: {names:?}"
+        );
+        assert!(names.contains(&format!("chess-{:020}.db", 3)), "{names:?}");
+    }
+
+    /// A voided game's done journal is collected like a completed one (Amd 8, SF-06).
+    #[test]
+    fn a_voided_done_journal_is_collected_when_the_backup_holds_the_void() {
+        use crate::journal::format::{
+            JournalRecord, Payload, VoidReason, VoidedPayload, encode_header, encode_record,
+        };
+        use uuid::Uuid;
+        let (_dir, data) = automatic_fixture();
+        let (game, store) = (Uuid::from_u128(79), Uuid::from_u128(88));
+        data.write_store_id(&crate::datadir::StoreId {
+            store_uuid: store,
+            created_at: 1,
+        })
+        .unwrap();
+        let db = Connection::open(data.db_path()).unwrap();
+        db.execute_batch("DROP TABLE t; DROP TABLE game; CREATE TABLE game (uuid TEXT PRIMARY KEY, status TEXT, journal_seq INTEGER);").unwrap();
+        db.execute(
+            "INSERT INTO game VALUES (?1, 'voided', 1)",
+            [game.hyphenated().to_string()],
+        )
+        .unwrap();
+        let backup = data.backups_dir().join("copy.db");
+        write_verified_copy(&db, &backup).unwrap();
+        let path = data
+            .journal_done_dir()
+            .join(format!("{}.jnl", game.hyphenated()));
+        let mut bytes = encode_header(game, store).to_vec();
+        bytes.extend(
+            encode_record(&JournalRecord {
+                seq: 1,
+                wall_ms: 2,
+                payload: Payload::Voided(VoidedPayload {
+                    reason: VoidReason::Reset,
+                    reset_player: None,
+                    content_hash: "sha256:v1:v".into(),
+                    ended_at: 2,
+                }),
+            })
+            .unwrap(),
+        );
+        fs::write(&path, bytes).unwrap();
+        collect_done_journals(&data, &backup);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn done_journal_is_collected_only_when_backup_has_same_terminal_sequence() {
+        use crate::journal::format::{
+            AbortPayload, JournalRecord, Payload, encode_header, encode_record,
+        };
+        use uuid::Uuid;
+
+        let (_dir, data) = automatic_fixture();
+        let game = Uuid::from_u128(77);
+        let store = Uuid::from_u128(88);
+        data.write_store_id(&crate::datadir::StoreId {
+            store_uuid: store,
+            created_at: 1,
+        })
+        .unwrap();
+        let root_db = Connection::open(data.db_path()).unwrap();
+        root_db.execute_batch("DROP TABLE t; DROP TABLE game; CREATE TABLE game (uuid TEXT PRIMARY KEY, status TEXT, journal_seq INTEGER);").unwrap();
+        root_db
+            .execute(
+                "INSERT INTO game VALUES (?1, 'aborted', 1)",
+                [game.hyphenated().to_string()],
+            )
+            .unwrap();
+        let backup = data.backups_dir().join("copy.db");
+        write_verified_copy(&root_db, &backup).unwrap();
+
+        let path = data
+            .journal_done_dir()
+            .join(format!("{}.jnl", game.hyphenated()));
+        let mut bytes = encode_header(game, store).to_vec();
+        bytes.extend(
+            encode_record(&JournalRecord {
+                seq: 1,
+                wall_ms: 2,
+                payload: Payload::Abort(AbortPayload {
+                    ended_at: 2,
+                    content_hash: "sha256:v1:test".to_owned(),
+                }),
+            })
+            .unwrap(),
+        );
+        fs::write(&path, bytes).unwrap();
+        collect_done_journals(&data, &backup);
+        assert!(!path.exists(), "the matching terminal journal is redundant");
+
+        root_db
+            .execute(
+                "UPDATE game SET journal_seq = 2 WHERE uuid = ?1",
+                [game.hyphenated().to_string()],
+            )
+            .unwrap();
+        let mismatched_backup = data.backups_dir().join("copy-mismatch.db");
+        write_verified_copy(&root_db, &mismatched_backup).unwrap();
+        let mut bytes = encode_header(game, store).to_vec();
+        bytes.extend(
+            encode_record(&JournalRecord {
+                seq: 1,
+                wall_ms: 2,
+                payload: Payload::Abort(AbortPayload {
+                    ended_at: 2,
+                    content_hash: "sha256:v1:test".to_owned(),
+                }),
+            })
+            .unwrap(),
+        );
+        fs::write(&path, bytes).unwrap();
+        collect_done_journals(&data, &mismatched_backup);
+        assert!(
+            path.exists(),
+            "a journal with a sequence not present in the backup is retained"
+        );
     }
 
     #[test]

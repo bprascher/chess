@@ -1,5 +1,7 @@
 # GATE-111: chess-store part D3 (apply path: `apply_records`, reconcile-plan applier, apply backlog, `sync_backlog`)
 
+> **Current status update (2026-11-30):** Brian approved GATE-111 with conditions on 2026-11-27; the decision is recorded in Beads issue `chess-a0r.3.63`. The earlier “OPEN, NOT APPROVED” statements below describe the record before that decision and are historical. Condition closeout is still pending: implementation/test evidence is tracked by `chess-a0r.3.64`, and an independent review is now tracked by child `chess-a0r.3.64.1`. This status update does not close those conditions, accept the deliverable, or approve release. FIND-D3C-01 remains an open informational decision item unless Brian has separately dispositioned it.
+
 | Field | Value |
 |---|---|
 | Gate | **GATE-111** (follows GATE-110, part D5) |

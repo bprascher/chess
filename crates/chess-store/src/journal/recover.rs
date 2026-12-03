@@ -252,7 +252,7 @@ fn io_err(e: &io::Error) -> JournalError {
 
 /// Opens `path` read-write, takes its lock (with the grace of B-R04) and checks that the name
 /// still is that file. `Ok(None)`: no such file.
-fn lock_open(path: &Path) -> Result<Option<File>, JournalError> {
+pub(crate) fn lock_open(path: &Path) -> Result<Option<File>, JournalError> {
     let file = match OpenOptions::new().read(true).write(true).open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -364,6 +364,16 @@ fn settle_and_read(
     };
     if matches!(settled, Settled::MovedAsideIncomplete { .. }) {
         file = None;
+    }
+    if let Some(held) = &file
+        && matches!(settled, Settled::Nothing)
+    {
+        use std::os::unix::fs::MetadataExt;
+        if held.metadata().map_err(|e| io_err(&e))?.nlink() == 0 {
+            // The lock protects the unlinked inode, not any journal that another resumer
+            // has since installed. Restart through the no-file path and its claim checks.
+            file = None;
+        }
     }
     let bytes = match &file {
         Some(_) => match fs::read(journal_path(jdir, id)) {
@@ -1429,6 +1439,38 @@ mod tests {
         fs::remove_file(&reb).unwrap();
         let settle = settle_and_read(&jdir, id, store, None, Some(file)).unwrap();
         assert!(settle.file.is_none() && settle.bytes.is_none());
+    }
+
+    #[test]
+    fn settle_and_read_does_not_use_an_unlinked_lock_to_read_a_new_journal() {
+        let (_dir, jdir) = journal_dir_with_store();
+        let (id, store) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let reb = rebase_path(&jdir, id);
+        fs::write(&reb, b"in flight").unwrap();
+        let file = File::open(&reb).unwrap();
+        file.try_lock().unwrap();
+        fs::remove_file(&reb).unwrap();
+        fs::write(journal_path(&jdir, id), b"new journal").unwrap();
+        let settle = settle_and_read(&jdir, id, store, None, Some(file)).unwrap();
+        assert!(settle.file.is_none() && settle.bytes.is_none());
+    }
+
+    #[test]
+    fn prepare_ignores_a_done_name_without_a_live_journal_even_with_a_rebase_lock() {
+        let (_dir, jdir) = journal_dir_with_store();
+        let id = Uuid::from_u128(1);
+        fs::create_dir(jdir.join("done")).unwrap();
+        fs::write(journal_path(&jdir.join("done"), id), b"closed").unwrap();
+        fs::write(rebase_path(&jdir, id), b"in flight").unwrap();
+
+        let prepared = prepare(&jdir, id).unwrap();
+        assert!(prepared.file.is_some());
+        assert_eq!(prepared.done, DoneState::Absent);
+    }
+
+    #[test]
+    fn startup_recovery_budget_is_ten_seconds() {
+        assert_eq!(RECOVERY_BUDGET, Duration::from_millis(10_000));
     }
 
     #[test]

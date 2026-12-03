@@ -21,11 +21,11 @@
 mod common;
 mod d4_support;
 
-use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use std::{fs, io};
 
 use chess_domain::{Matchup, Mode};
 use chess_store::fault::FaultPlan;
@@ -34,7 +34,7 @@ use chess_store::journal::{
     JournalWriter, LeaseState, MoveJournal, Recovered, RecoveryOutcome, ResumeError, Settled,
     move_aside_damaged, scan_file, settle_rebase_files,
 };
-use chess_store::{DataDir, JournalError, Store};
+use chess_store::{DataDir, JournalError, Store, WriteCause};
 use common::child;
 use common::{block_on, gid, human, jb, new_game, options, pid, raw};
 use d4_support::{
@@ -107,7 +107,7 @@ fn d4r_01_a_second_resumer_with_no_journal_never_moves_a_live_journal() {
         let (writer, recovered) = resume(&s, 1).unwrap();
         let writer = writer.expect("A resumes the game");
         assert!(recovered.report.rebased);
-        let seq = block_on(writer.append(9_000, jb::clock(1, 2))).unwrap();
+        let seq = common::append(&writer, 9_000, jb::clock(1, 2)).unwrap();
         assert_eq!(seq, 6, "after Start, three moves and the closing Clock");
         (b.join().unwrap(), writer)
     });
@@ -125,7 +125,7 @@ fn d4r_01_a_second_resumer_with_no_journal_never_moves_a_live_journal() {
     assert!(damaged_files(d.path(), 1, "").is_empty());
     assert!(!rebase_path(d.path(), 1).exists());
     assert_eq!(fs::metadata(jpath(d.path(), 1)).unwrap().nlink(), 1);
-    let seq = block_on(writer_a.append(9_001, jb::clock(3, 4))).unwrap();
+    let seq = common::append(&writer_a, 9_001, jb::clock(3, 4)).unwrap();
     assert_eq!(seq, 7);
     let scan = scan_file(
         &jpath(d.path(), 1),
@@ -165,6 +165,22 @@ fn d4r_01_a_second_resumer_of_an_empty_row_is_told_locked() {
     assert!(is_locked(&b), "{:?}", b.as_ref().err());
 }
 
+#[test]
+fn resume_reports_a_noncollision_create_error_without_retrying() {
+    let (d, s) = live();
+    let seam = "journal.create.created";
+    let guard = FaultPlan::new().errno(seam, EIO).install(d.path()).unwrap();
+
+    assert!(matches!(
+        resume(&s, 1),
+        Err(ResumeError::Journal(JournalError::WriteFailed {
+            cause: WriteCause::Io(kind)
+        })) if kind == io::Error::from_raw_os_error(EIO).kind()
+    ));
+    assert_eq!(guard.hits(seam), 1);
+    assert!(!jpath(d.path(), 1).exists());
+}
+
 /// The last line of defence, tested alone: B passes its re-check (no journal yet), is held at
 /// the point after its database step, and meanwhile a live writer creates the journal. B's swap
 /// must not move that journal aside (mutants M02, M07): `Locked`, the live file in place.
@@ -183,7 +199,7 @@ fn d4r_01_the_swap_leaves_a_journal_that_appeared_after_the_recheck() {
         std::thread::sleep(Duration::from_millis(600));
         assert!(!jpath(d.path(), 1).exists() && rebase_path(d.path(), 1).exists());
         let writer = journal.create(&gid(1)).unwrap();
-        block_on(writer.append(5_001, jb::start(1))).unwrap();
+        common::append(&writer, 5_001, jb::start(1)).unwrap();
         (b.join().unwrap(), writer)
     });
     assert!(is_locked(&b), "{:?}", b.as_ref().err());
@@ -195,7 +211,7 @@ fn d4r_01_the_swap_leaves_a_journal_that_appeared_after_the_recheck() {
         !rebase_path(d.path(), 1).exists(),
         "B took its `.rebase` away"
     );
-    assert_eq!(block_on(writer.append(5_002, jb::mv(0))).unwrap(), 2);
+    assert_eq!(common::append(&writer, 5_002, jb::mv(0)).unwrap(), 2);
     let scan = scan_file(
         &jpath(d.path(), 1),
         Uuid::from_u128(1),
@@ -221,13 +237,13 @@ fn d4r_01_the_link_of_the_new_journal_never_replaces_a_journal_that_just_appeare
         let b = scope.spawn(|| block_on(journal.open_for_resume(&s, &gid(1))));
         std::thread::sleep(Duration::from_millis(600));
         let writer = journal.create(&gid(1)).unwrap();
-        block_on(writer.append(5_001, jb::start(1))).unwrap();
+        common::append(&writer, 5_001, jb::start(1)).unwrap();
         (b.join().unwrap(), writer)
     });
     assert!(is_locked(&b), "{:?}", b.as_ref().err());
     assert!(!rebase_path(d.path(), 1).exists());
     assert!(damaged_files(d.path(), 1, "").is_empty());
-    assert_eq!(block_on(writer.append(5_002, jb::mv(0))).unwrap(), 2);
+    assert_eq!(common::append(&writer, 5_002, jb::mv(0)).unwrap(), 2);
 }
 
 /// A `.rebase` that another process is building (it holds the lock) appears after B decided
@@ -754,6 +770,50 @@ fn the_aside_move_of_an_incomplete_rebase_syncs_the_damaged_directory() {
         settle_rebase_files(&jdir(d.path()), Uuid::from_u128(1), store).unwrap(),
         Settled::Nothing
     );
+}
+
+#[test]
+fn removing_a_stale_rebase_syncs_the_journal_directory() {
+    let (d, s) = live();
+    write_journal(&s, 1, playing(1, 2));
+    let journal = jpath(d.path(), 1);
+    let original = fs::read(&journal).unwrap();
+    let rebase = rebase_path(d.path(), 1);
+    fs::write(&rebase, b"stale rebase").unwrap();
+    let guard = FaultPlan::new()
+        .errno("sync.journal_move_dir", EIO)
+        .install(d.path())
+        .unwrap();
+
+    let error =
+        settle_rebase_files(&jdir(d.path()), Uuid::from_u128(1), store_uuid(d.path())).unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(EIO));
+    assert_eq!(guard.hits("sync.journal_move_dir"), 1);
+    assert!(!rebase.exists());
+    assert_eq!(fs::read(journal).unwrap(), original);
+}
+
+#[test]
+fn installing_a_complete_rebase_syncs_the_journal_directory() {
+    let (d, s) = live();
+    let mut complete = playing(1, 2);
+    complete.push(jb::clock(300_000, 300_000));
+    write_journal(&s, 1, complete);
+    let journal = jpath(d.path(), 1);
+    let original = fs::read(&journal).unwrap();
+    let rebase = rebase_path(d.path(), 1);
+    fs::rename(&journal, &rebase).unwrap();
+    let guard = FaultPlan::new()
+        .errno("sync.journal_move_dir", EIO)
+        .install(d.path())
+        .unwrap();
+
+    let error =
+        settle_rebase_files(&jdir(d.path()), Uuid::from_u128(1), store_uuid(d.path())).unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(EIO));
+    assert_eq!(guard.hits("sync.journal_move_dir"), 1);
+    assert!(!rebase.exists());
+    assert_eq!(fs::read(journal).unwrap(), original);
 }
 
 /// The same for the damaged-journal move: the second sync is the one of `damaged/`.

@@ -386,9 +386,10 @@ impl Worker {
         let now = self.now();
         if !self.backlog.is_empty() && self.waiters.iter().any(|w| now >= w.next_try_ms) {
             self.pass(true);
+            let completed_at = self.now();
             for waiter in &mut self.waiters {
                 if now >= waiter.next_try_ms {
-                    waiter.next_try_ms = now.saturating_add(waiter.every_ms);
+                    waiter.next_try_ms = completed_at.saturating_add(waiter.every_ms);
                 }
             }
         }
@@ -1605,6 +1606,44 @@ mod tests {
             assert!(matches!(out, Err(StoreError::Busy)), "{out:?}");
         });
     }
+
+    /// FIND-REV-111-02: the forced-pass interval begins after an attempt completes, even when
+    /// the attempt advances the injected clock by 100 ms, simulating the SQLite busy timeout.
+    #[test]
+    fn a_forced_pass_waits_a_full_interval_after_a_slow_attempt() {
+        let rig = Rig::new((0..200).map(|_| busy()).collect());
+        let t = grow_the_timer_to_its_cap(&rig);
+        let base = rig.attempts().len();
+        rig.step.store(100, Ordering::SeqCst);
+
+        std::thread::scope(|scope| {
+            let handle = scope.spawn(|| block_on(rig.thread.sync(Duration::from_secs(2))));
+            rig.wait_for(base + 1); // sync's own attempt consumes 100 ms
+            // A two-second timeout gives the waiter a 500 ms forced-pass interval. The
+            // backlog's own retry is capped at five seconds and is not due in this window.
+            rig.set(t + 600);
+            rig.wait_for(base + 2); // attempt starts at t+600 and completes at t+700
+
+            // The next forced pass must be at t+1200, a full 500 ms after completion. The old
+            // pre-attempt timestamp schedules it for t+1100 instead.
+            rig.set(t + 1_100);
+            std::thread::sleep(Duration::from_millis(300));
+            let attempts_before_full_interval = rig.attempts().len();
+
+            // Finish the waiter before asserting so a failing regression test does not leave a
+            // blocked scoped thread behind.
+            rig.script.lock().unwrap().clear();
+            rig.set(t + 2_000);
+            let out = handle.join().unwrap();
+            assert!(out.is_ok(), "{out:?}");
+            assert_eq!(
+                attempts_before_full_interval,
+                base + 2,
+                "attempt duration must not shorten the next forced-pass interval"
+            );
+        });
+    }
+
     /// FIND-D3RL-03 on the injected clock: the attempt of the call itself takes 100 ms (a lock
     /// wait). The timeout (50 ms) counts from the call, so the call ends `Busy` after that one
     /// attempt, and does not start a second forced pass at once.

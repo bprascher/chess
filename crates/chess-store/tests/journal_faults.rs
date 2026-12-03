@@ -23,8 +23,8 @@ use chess_store::journal::{
     reconcile, scan_file, swap_in_rebased, write_rebase_file,
 };
 use chess_store::{DataDir, JournalError, WriteCause};
+use common::gid;
 use common::jb;
-use common::{block_on, gid};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -58,7 +58,7 @@ fn install(dir: &Path, spec: &str) -> FaultGuard {
 }
 
 fn append(w: &JournalWriter, p: Payload) -> Result<u64, JournalError> {
-    block_on(w.append(1, p))
+    common::append(&w, 1, p)
 }
 
 fn seqs(dir: &Path, game: u128) -> Vec<u64> {

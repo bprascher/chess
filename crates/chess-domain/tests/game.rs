@@ -10,8 +10,8 @@
 mod common;
 use chess_domain::{
     ActionKind, Actor, ClockValues, Denied, DeniedReason as R, DropCause, EndReason, Fact, Game,
-    GameCommand as C, GameError, GameResult, GameSetup, GameState as S, Outcome, SetupReason,
-    SuspendCause, VoidReason, WallMs,
+    GameCommand as C, GameError, GameResult, GameSetup, GameState as S, Outcome, ReplayError,
+    ReplayItem, SetupReason, SuspendCause, VoidReason, WallMs,
 };
 use chess_rules::{Position, Side};
 use common::*;
@@ -548,6 +548,40 @@ fn ut_dom_037_rule_3_a_takeback_replays_to_the_same_state() {
 }
 
 // ------------------------------------------------------------------ draw offers
+
+#[test]
+fn replay_rejects_c_c_draw_offer_fact_without_changing_replay_error_shape() {
+    for by in [Side::White, Side::Black] {
+        let items = [
+            ReplayItem {
+                fact: Fact::Start {
+                    setup: strict_cc(),
+                    started_at: at(0).wall,
+                },
+                check: None,
+            },
+            ReplayItem {
+                fact: Fact::DrawOffer { by },
+                check: None,
+            },
+        ];
+
+        let replay = Game::replay(items);
+
+        assert_eq!(
+            replay.error,
+            Some(ReplayError::WrongState {
+                state: S::AwaitingMove,
+            }),
+            "offer by {by:?}"
+        );
+        assert_eq!(replay.applied, 1);
+        assert_eq!(
+            replay.game.expect("valid Start is retained").state(),
+            S::AwaitingMove
+        );
+    }
+}
 
 #[test]
 fn ut_dom_039_rule_2_offer_decline_block_and_accept() {

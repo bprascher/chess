@@ -58,7 +58,11 @@ fn scan(dir: &Path, game: u128) -> chess_store::journal::Scan {
 }
 
 fn append(w: &JournalWriter, wall: i64, p: Payload) -> Result<u64, JournalError> {
-    block_on(w.append(wall, p))
+    block_on(w.append(JournalRecord {
+        seq: 0,
+        wall_ms: wall,
+        payload: p,
+    }))
 }
 
 // ------------------------------------------------------------------ create, append, lock
@@ -192,7 +196,30 @@ fn append_assigns_sequence_numbers_and_the_file_is_exactly_header_plus_records()
     assert!(s.damaged.is_none() && !s.torn_tail_dropped);
     assert_eq!(s.records[2].wall_ms, 1002);
     // The blocking variant is the same code path.
-    assert_eq!(w.append_blocking(9, jb::mv(2)).unwrap(), 5);
+    assert_eq!(
+        w.append_blocking(JournalRecord {
+            seq: 0,
+            wall_ms: 9,
+            payload: jb::mv(2)
+        })
+        .unwrap(),
+        5
+    );
+}
+
+#[test]
+fn append_ignores_caller_sequence_and_uses_provider_sequence() {
+    let dir = TempDir::new().unwrap();
+    let j = journal_in(dir.path());
+    let w = j.create(&gid(30)).unwrap();
+    let record = JournalRecord {
+        seq: 99,
+        wall_ms: 1_000,
+        payload: jb::start(30),
+    };
+    assert_eq!(block_on(w.append(record)).unwrap(), 1);
+    assert_eq!(scan(dir.path(), 30).records[0].seq, 1);
+    assert_eq!(w.next_seq(), 2);
 }
 
 /// CT-ST-083 (writer, scan and reconcile halves): an untimed game's null clocks survive.
@@ -295,7 +322,11 @@ fn a_dropped_append_future_poisons_the_writer_but_the_work_completes() {
         .build()
         .unwrap();
     let _enter = rt.enter();
-    let mut fut = Box::pin(w.append(2, jb::mv(0)));
+    let mut fut = Box::pin(w.append(JournalRecord {
+        seq: 0,
+        wall_ms: 2,
+        payload: jb::mv(0),
+    }));
     let mut cx = Context::from_waker(Waker::noop());
     let _ = fut.as_mut().poll(&mut cx); // submits the blocking task
     drop(fut);
@@ -309,7 +340,11 @@ fn a_dropped_append_future_poisons_the_writer_but_the_work_completes() {
     let on_disk = scan(dir.path(), 8);
     assert!(!on_disk.records.is_empty());
     let size = fs::metadata(jnl(dir.path(), 8)).unwrap().len();
-    let later = rt.block_on(w.append(3, jb::mv(1)));
+    let later = rt.block_on(w.append(JournalRecord {
+        seq: 0,
+        wall_ms: 3,
+        payload: jb::mv(1),
+    }));
     assert_eq!(
         later.unwrap_err(),
         JournalError::WriteFailed {
@@ -322,7 +357,12 @@ fn a_dropped_append_future_poisons_the_writer_but_the_work_completes() {
         "nothing written after poison"
     );
     assert_eq!(
-        w.append_blocking(4, jb::mv(1)).unwrap_err(),
+        w.append_blocking(JournalRecord {
+            seq: 0,
+            wall_ms: 4,
+            payload: jb::mv(1),
+        })
+        .unwrap_err(),
         JournalError::WriteFailed {
             cause: WriteCause::Poisoned
         }

@@ -28,7 +28,7 @@ use chess_store::journal::{
     Settled, move_aside_damaged, scan_file, settle_rebase_files, write_rebase_file,
 };
 use chess_store::{DataDir, JournalError, NewGame, Store, WriteCause};
-use common::{block_on, gid, jb, new_game, open_in, pid};
+use common::{block_on, gid, jb, new_game, open_in, pid, raw};
 use d4_support::{
     ENDED, apply, corrupt_record, damaged_dir, damaged_files, done_path, game_end, jdir, jpath,
     live, playing, rebase_path, rec, reopen, world, write_journal,
@@ -145,6 +145,47 @@ fn d4r_03_startup_does_not_delete_a_journal_because_of_a_symlink() {
     let before = fs::read(jpath(d.path(), 1)).unwrap();
     let opened = reopen(d.path(), s);
     assert_eq!(outcome_name(&opened, 1), "Some(DoneNameCollision)");
+
+    // Reopening an existing store runs automatic backup after startup recovery. Verify the
+    // collector saw the completed row and matching journal sequence before checking that it left
+    // the non-regular `done/` name alone.
+    let live_row: (String, i64) = raw(d.path())
+        .query_row(
+            "SELECT status, journal_seq FROM game WHERE uuid = ?1",
+            [Uuid::from_u128(1).hyphenated().to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let final_seq = scan_file(
+        &jpath(d.path(), 1),
+        Uuid::from_u128(1),
+        store_uuid(d.path()),
+    )
+    .unwrap()
+    .records
+    .last()
+    .unwrap()
+    .seq;
+    assert_eq!(u64::try_from(live_row.1).unwrap(), final_seq);
+    let backups: Vec<_> = fs::read_dir(d.path().join("backups"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(backups.len(), 1, "automatic backup ran after startup");
+    let backup_db = rusqlite::Connection::open(&backups[0]).unwrap();
+    let backup_row: (String, i64) = backup_db
+        .query_row(
+            "SELECT status, journal_seq FROM game WHERE uuid = ?1",
+            [Uuid::from_u128(1).hyphenated().to_string()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(live_row.0, "completed");
+    assert_eq!(
+        backup_row, live_row,
+        "backup matches terminal row and sequence"
+    );
+
     assert_eq!(fs::read(jpath(d.path(), 1)).unwrap(), before);
     assert!(is_symlink(&done_path(d.path(), 1)));
 }
