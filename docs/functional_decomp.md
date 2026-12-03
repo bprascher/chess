@@ -625,6 +625,7 @@ Every requirement and risk ID in requirements.md (82 after Amendment 2) appears 
 | DAT-5 | F-6.6, F-6.7, F-6.15 |  |
 | DAT-6 | F-6.8, F-6.9, F-6.15 |  |
 | DAT-7 | F-6.3, F-2.6.4, F-2.6.2 | new in Amendment 2 (CR-4.16) |
+| DAT-8 | F-6.5, F-6.7 | CR-54 |
 | ELO-1 | F-4.2, F-4.3, F-4.4 |  |
 | ELO-2 | F-4.1 |  |
 | UI-1 | F-1.7, F-3.4, F-7.3.4 |  |
@@ -803,3 +804,4 @@ Functional flow block diagrams, EFFBD item flows, the functional N2 chart, timel
 | 1.0 | 2026-10-28 | Baselined: approved by the user. Content unchanged from 0.3; status, approver and use-case references updated to v1.0. |
 | 1.0, Amendment 7 note | 2026-10-31 | Requirements Amendment 7 (CR-9.7), amendment notes only; no function ID, name, allocation or trace changed, and the baseline text above is not edited. **F-8.1** is realised by three launch processes (`chess` CLI front-end, `chess serve` as the same binary, `Chess.app` desktop shell); each design description claims its own launch. **F-8.2** has a CLI half (flags, configuration read and its errors, browser open, signal handling, exit status) and a server half (bind the loopback port, serve, Host and Origin checks). **F-8.6 to F-8.10 and F-3.9** are enabling-system functions with no software design description by design (CR-4.17, UC-29). **F-3.7:** read "restart once" as: a failure in flight is reported with the ENG-4 message and the search is not repeated automatically; Retry (the user's next request) restarts the engine and asks for the search again; a crash found while the engine is idle may be restarted before the next request (Q-SE-12, confirmed). |
 | 1.0, Amendment 8 note | 2026-11-04 | Requirements Amendment 8 (CR-11), wording only: the description of **F-3.9** now says "run on a schedule" instead of "run nightly" (architecture D-76: no nightly Rust toolchain; "nightly" is a run schedule). No function ID, name, allocation or trace changed. |
+| 1.0, CR-54 note | 2026-12-02 | Requirements CR-54 (B16): DAT-8 added to the requirement allocation table (F-6.5, F-6.7; proposed, system architect to confirm). No function ID, name or description changed. Counts of requirement IDs elsewhere in this document are as of v1.0 and were not recounted; the generated checks were not re-run. Not independently verified. |

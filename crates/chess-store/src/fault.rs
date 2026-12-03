@@ -146,6 +146,11 @@ pub const PART_C_FAILPOINTS: &[&str] = &[
     "sync.restore_dir",
     "import.after_pre_import",
     "import.before_commit",
+    // D-158 (`create_fresh`): after the archive directory is reserved, after each rename of
+    // the set-aside, and each of its full directory syncs.
+    "set_aside.after_reserve",
+    "set_aside.after_rename",
+    "set_aside.sync",
 ];
 
 /// Every registered failpoint name.

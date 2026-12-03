@@ -1,0 +1,1187 @@
+warning: chess-rules@0.0.0: ECO table: 3865 rows, 3865 positions, 0 duplicate positions
+   Compiling chess-store v0.0.0 (/Users/brianprascher/Projects/chess/crates/chess-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 06s
+     Running unittests src/lib.rs (target/debug/deps/chess_store-56bcb26f93c2dea0)
+
+running 195 tests
+test backlog::tests::a_pass_that_applies_something_resets_the_delay ... ok
+test backlog::tests::a_parked_game_reports_its_cause_and_unpark_drops_its_queue ... ok
+test backlog::tests::an_applied_head_batch_resets_the_transient_count ... ok
+test backlog::tests::a_batch_applied_by_a_flush_resets_the_transient_count_of_the_next_head ... ok
+test backlog::tests::a_game_that_reaches_the_cap_parks_and_the_others_drain ... ok
+test backlog::tests::a_permanent_failure_clears_the_transient_count ... ok
+test backlog::tests::a_flush_that_applies_something_resets_the_delay ... ok
+test backlog::tests::an_emptied_backlog_starts_its_next_life_with_the_initial_delay ... ok
+test backlog::tests::a_new_batch_behind_only_parked_games_starts_a_fresh_timer ... ok
+test backlog::tests::a_head_batch_that_stays_transient_parks_its_game_at_the_cap ... ok
+test backlog::tests::batches_of_a_game_apply_in_order_and_a_busy_pass_makes_one_attempt ... ok
+test backlog::tests::a_permanent_failure_parks_its_game_and_keeps_the_others_going ... ok
+test backlog::tests::a_failing_head_does_not_starve_the_games_behind_it ... ok
+test backlog::tests::a_failed_forced_pass_does_not_move_the_timer ... ok
+test backlog::tests::nothing_is_attempted_before_the_timer_is_due_and_force_ignores_it ... ok
+test backlog::tests::store_backlog_is_reported_from_30_s_of_age_of_the_oldest_batch ... ok
+test backlog::tests::the_transient_cap_is_50_retries ... ok
+test backlog::tests::forced_passes_and_flushes_do_not_use_up_the_transient_allowance ... ok
+test backlog::tests::unpark_of_a_game_parked_with_a_count_gives_the_next_life_the_whole_allowance ... ok
+test backlog::tests::unpark_clears_the_transient_count ... ok
+test backlog::tests::the_retry_timer_doubles_from_100_ms_to_5_s_and_stays_there ... ok
+test backlog::tests::flush_game_drains_one_game_in_order_and_reports_what_stopped_it ... ok
+test backlog::tests::the_pass_that_parks_a_game_at_the_cap_serves_the_next_game ... ok
+test backup::tests::the_temp_name_never_matches_the_backup_pattern ... ok
+test backup::tests::verification_rejects_a_file_that_is_not_a_database ... ok
+test backup::tests::an_older_supported_store_schema_remains_backup_eligible ... ok
+test backup::tests::a_failed_copy_removes_the_partial_file ... ok
+test datadir::tests::a_file_whose_length_cannot_be_read_counts_as_content ... ok
+test backup::tests::a_failed_replacement_keeps_the_old_copy_byte_identical_and_removes_the_temp ... ok
+test error::tests::ct_st_070_every_store_error_maps_to_its_catalogue_code ... FAILED
+test error::tests::ct_st_070_the_samples_are_one_per_variant ... ok
+test error::tests::displays_print_a_category_only ... ok
+test error::tests::io_kinds_map_to_unavailable_causes ... ok
+test backup::tests::a_good_copy_is_written_0600_and_verified ... ok
+test error::tests::sqlite_result_codes_map_to_the_error_table ... ok
+test backup::tests::verification_rejects_a_version_mismatch_and_a_missing_file ... ok
+test error::tests::stored_value_conversion_failures_map_to_corrupt ... ok
+test backup::tests::a_failed_rename_removes_the_temp_file_and_reports_io ... ok
+test error::tests::write_causes_follow_the_io_kind ... ok
+test datadir::tests::remove_stale_scratch_counts_what_it_removed ... ok
+test journal::files::tests::only_the_whole_rebase_is_complete_at_every_byte_offset ... ok
+test journal::format::tests::a_damaged_header_is_refused_for_each_reason ... ok
+test journal::format::tests::a_body_above_65536_bytes_is_refused_by_the_writer_and_the_limit_is_exact ... ok
+test journal::format::tests::ch4_seq_above_i64_max_is_refused_at_encode_and_at_decode ... ok
+test journal::format::tests::ch4_the_boundary_is_the_literal_i64_max ... ok
+test backup::tests::write_verified_copy_itself_never_overwrites ... ok
+test journal::format::tests::ch4_u64_fields_above_i64_max_are_refused_at_encode_and_at_decode ... ok
+test journal::format::tests::crc32_check_value_of_iso_hdlc ... ok
+test journal::format::tests::d3_ended_at_at_or_below_zero_is_refused_at_encode_and_at_decode ... ok
+test backup::tests::a_live_processes_temp_file_is_left_alone ... ok
+test journal::files::tests::settle_treats_a_rebase_unlinked_after_discovery_as_absent ... ok
+test journal::format::tests::d3_matchup_text_must_be_the_code_of_the_two_seat_kinds ... ok
+test journal::format::tests::arbitrary_bytes_never_panic_the_decoders ... ok
+test journal::format::tests::frames_that_are_not_records_are_classified ... ok
+test journal::files::tests::move_no_replace_never_replaces ... ok
+test journal::format::tests::d3_start_wall_ms_at_or_below_zero_is_refused_at_encode_and_at_decode ... ok
+test backup::tests::an_empty_sqlite_candidate_does_not_satisfy_the_backup_cadence ... ok
+test journal::format::tests::kind_codes_are_those_of_sf07_and_zero_and_15_up_are_invalid ... ok
+test journal::format::tests::missing_fields_and_wrong_types_are_decode_errors ... ok
+test journal::format::tests::the_header_has_the_layout_and_checksum_of_the_sdd ... ok
+test journal::format::tests::every_kind_refuses_the_array_form_of_its_own_payload ... ok
+test journal::format::tests::payload_json_keys_are_written_in_table_order_and_empty_payloads_are_braces ... ok
+test journal::format::tests::the_record_frame_has_the_layout_and_the_checksum_covers_len_and_body_only ... ok
+test journal::format::tests::text_forms_of_sf10_to_sf15_are_enforced ... ok
+test journal::format::tests::the_writer_never_emits_an_unknown_field ... ok
+test journal::format::tests::unknown_fields_are_ignored_on_read_for_every_kind ... ok
+test journal::format::tests::d3_the_writer_never_writes_what_the_reader_refuses_for_times_and_matchup ... ok
+test journal::reader::tests::a_clean_file_and_a_header_only_file ... ok
+test journal::reader::tests::a_frame_with_an_unknown_json_field_is_read_as_a_record ... ok
+test journal::reader::tests::a_refused_frame_followed_by_an_intact_one_is_a_damaged_middle ... ok
+test journal::reader::tests::a_repeat_of_the_last_good_seq_after_a_bad_record_is_not_a_resume_point ... ok
+test journal::format::tests::ut_st_070_every_kind_round_trips_and_has_exactly_the_table_fields ... ok
+test journal::reader::tests::a_wrong_sequence_number_is_bad_and_a_repeated_seq_is_not_resumable ... ok
+test journal::reader::tests::ch5_the_tail_damage_reaches_reconcile_for_db_seq_3_and_4 ... ok
+test journal::reader::tests::ut_st_077_a_damaged_middle_is_found_by_look_ahead ... ok
+test journal::reader::tests::ut_st_074_torn_tails_are_dropped_silently ... ok
+test journal::reader::tests::ch5_a_crc_valid_frame_the_decoder_refuses_at_the_tail_is_damage_not_a_torn_tail ... ok
+test journal::reader::tests::ut_st_078_header_faults_map_to_their_errors ... ok
+test journal::reader::tests::d3_a_crc_valid_tail_record_that_breaks_a_value_bound_is_undecodable_tail_damage ... ok
+test journal::reconcile::tests::a_damaged_journal_that_differs_wins_from_the_first_difference ... ok
+test journal::reconcile::tests::ut_st_010_journal_wins_and_extra_rows_go ... ok
+test journal::reconcile::tests::a_null_stored_value_matches_the_journal_so_a_synthesized_row_is_not_a_difference ... ok
+test journal::reconcile::tests::ut_st_011_damaged_agreeing_and_store_longer_keeps_the_store ... ok
+test journal::reconcile::tests::ut_st_013_clocks_come_from_the_journal_unless_the_store_is_ahead ... ok
+test journal::reconcile::tests::ut_st_014_fold_handles_move_takeback_and_ply_base ... ok
+test journal::files::tests::same_file_is_true_only_for_one_regular_file_under_two_names ... ok
+test journal::format::tests::the_writer_never_writes_what_the_reader_refuses ... ok
+test backup::tests::replacing_swaps_in_a_verified_copy_and_leaves_no_temp_file ... ok
+test journal::recover::tests::a_report_of_an_empty_view_has_no_damage ... ok
+test journal::reconcile::tests::ut_st_083_a_store_ahead_of_the_journal_is_damage_and_keeps_its_rows ... ok
+test journal::reader::tests::a_flipped_byte_never_loses_earlier_records ... ok
+test journal::recover::tests::lock_open_hands_back_the_file_it_locked_and_none_for_no_file ... ok
+test journal::reconcile::tests::reconcile_is_deterministic ... ok
+test journal::recover::tests::startup_recovery_budget_is_ten_seconds ... ok
+test journal::recover::tests::the_budget_is_passed_on_and_a_spent_one_is_busy ... ok
+test journal::recover::tests::settle_and_read_does_not_use_an_unlinked_lock_to_read_a_new_journal ... ok
+test journal::reconcile::tests::ut_st_012_the_plan_is_idempotent ... ok
+test journal::recover::tests::settle_and_read_touches_nothing_without_a_lock ... ok
+test journal::recover::tests::settle_and_read_treats_a_locked_file_that_vanished_as_no_file ... ok
+test open::tests::new_store_uuids_differ_and_are_version_4_shaped ... ok
+test journal::recover::tests::prepare_ignores_a_done_name_without_a_live_journal_even_with_a_rebase_lock ... ok
+test open::tests::a_non_regular_file_sync_error_from_the_spike_refuses ... ok
+test open::tests::a_passing_probe_is_ok ... ok
+test journal::recover::tests::lock_open_refuses_a_file_that_was_replaced_while_it_waited ... ok
+test backup::tests::automatic_backup_is_verified_and_runs_again_only_after_24_hours ... ok
+test open::tests::any_sync_error_refuses_the_directory_with_path_and_errno ... ok
+test journal::rebase::tests::a_swap_without_a_hold_on_the_journal_refuses_to_move_it ... ok
+test backup::tests::a_voided_done_journal_is_collected_when_the_backup_holds_the_void ... ok
+test open::tests::nf4_18_control_the_same_trace_without_a_schema_is_missing ... ok
+test backup::tests::automatic_retention_prunes_only_automatic_backups_to_three ... ok
+test open::tests::r05_tables_with_version_zero_after_the_second_read_are_corrupt ... ok
+test open::tests::r05_a_newer_schema_committed_between_the_reads_is_schema_too_new ... ok
+test open::tests::scratch_file_errors_stay_unavailable ... ok
+test open::tests::the_open_is_refused_when_journal_mode_does_not_become_wal ... ok
+test backup::tests::done_journal_is_collected_only_when_backup_has_same_terminal_sequence ... ok
+test backup::tests::a_25_hour_old_copy_triggers_a_backup_and_pruning_keeps_the_newest ... ok
+test open::tests::the_probe_leaves_no_scratch_file_behind ... ok
+test open::tests::nf2_the_sweep_removes_only_private_scratch_of_dead_processes ... ok
+test proc::tests::a_process_of_another_user_exists_by_eperm ... ok
+test proc::tests::this_process_and_a_running_child_exist_and_a_reaped_child_does_not ... ok
+test open::tests::rw1_01_a_provenance_trace_that_appears_before_the_trace_scan_is_a_refusal ... ok
+test open::tests::the_write_connection_has_every_normative_pragma_read_back ... ok
+test readpool::tests::a_second_caller_waits_for_the_only_connection_and_gets_it_back ... ok
+test readpool::tests::a_panicking_reader_returns_its_connection_to_the_pool ... ok
+test open::tests::nf4_the_schema_has_appeared_for_a_version_alone_or_a_table_alone ... ok
+test journal::recover::tests::a_failed_step_is_classified_by_its_error ... ok
+test open::tests::nf2_the_scratch_directory_is_private_and_removed ... ok
+test open::tests::nf2_a_file_that_grows_after_the_size_check_is_not_copied_past_the_cap ... ok
+test open::tests::a_failed_first_launch_after_store_id_is_a_first_launch_again_not_missing ... ok
+test open::tests::nf2_the_cap_boundary_is_exact_for_the_database_and_for_the_journal ... ok
+test open::tests::nf4_18_a_schema_committed_before_the_trace_scan_is_not_a_refusal ... ok
+test open::tests::r05_a_schema_committed_between_the_reads_is_a_later_opener_not_corrupt ... ok
+test repo::apply::tests::fold_and_apply_records_agree_on_the_ply_base ... ok
+test repo::apply::tests::a_plan_for_an_unknown_game_is_not_found_and_a_bad_ply_is_a_typed_error ... ok
+test repo::coord::tests::exclusive_reason_is_the_migration ... ok
+test open::tests::the_write_connection_waits_for_a_lock_during_the_wal_switch ... ok
+test repo::coord::tests::heartbeat_refreshes_the_row_and_registers_again_when_it_was_deleted ... ok
+test repo::coord::tests::another_live_build_version_refuses_and_writes_no_row ... ok
+test repo::coord::tests::liveness_is_age_at_most_30_s_and_an_existing_pid ... ok
+test repo::coord::tests::owner_text_is_kind_colon_pid_and_a_colon_in_the_kind_is_replaced ... ok
+test repo::coord::tests::other_live_excludes_this_process_and_the_registry_may_be_missing ... ok
+test repo::coord::tests::the_values_are_those_of_xc_16_and_oq_st_001 ... ok
+test repo::coord::tests::registration_writes_the_row_and_returns_the_other_live_processes ... ok
+test repo::coord::tests::registration_deletes_stale_rows_of_others_but_not_live_ones ... ok
+test open::tests::rw1_01_a_sidecar_that_appears_before_the_trace_scan_is_not_a_refusal_and_not_a_wait ... ok
+test repo::apply::tests::faults::a_fault_before_the_commit_changes_nothing_and_one_after_changes_everything_once ... ok
+test repo::apply::tests::deleted_plies_take_their_evaluations_and_kept_plies_keep_them ... ok
+test repo::apply::tests::the_busy_timeout_is_restored_after_a_success_too ... ok
+test repo::lifecycle::tests::release_and_queue_twice_keeps_one_job_and_does_not_fail ... ok
+test rowio::tests::the_utc_stamp_is_the_civil_time ... ok
+test repo::lifecycle::tests::void_game_refuses_a_completed_row_with_a_rating_row ... ok
+test repo::lifecycle::tests::void_game_on_an_already_voided_row_is_not_refused ... ok
+test repo::lifecycle::tests::void_game_refuses_a_completed_row_with_a_settled_elo_column ... ok
+test thread::tests::a_caller_that_stops_waiting_does_not_cancel_the_work ... ok
+test repo::lifecycle::tests::void_game_refuses_an_empty_hash_and_an_unknown_row ... ok
+test repo::lifecycle::tests::void_game_refuses_an_ended_at_at_or_below_zero ... ok
+test repo::lifecycle::tests::void_game_voids_an_in_progress_row_and_a_completed_row_without_ratings ... ok
+test thread::tests::a_cancelled_sync_leaves_no_waiter_behind ... ok
+test thread::tests::a_flushed_job_runs_after_the_queued_batches_of_its_game ... ok
+test thread::tests::a_game_that_must_continue_is_attempted_even_while_another_game_retries ... ok
+test thread::tests::a_failed_reopen_leaves_the_thread_unavailable ... ok
+test repo::apply::tests::the_plan_applied_twice_equals_the_plan_applied_once ... ok
+test thread::tests::a_gap_refusal_neither_parks_nor_queues_and_keeps_the_requirement ... ok
+test thread::tests::a_panic_in_an_attempt_is_internal_and_the_thread_survives ... ok
+test thread::tests::a_panic_is_internal_and_the_connection_is_reopened_once_then_calls_are_unavailable ... ok
+test thread::tests::a_game_at_its_queue_bound_is_parked_with_queue_full_and_nothing_is_dropped ... ok
+test thread::tests::a_refused_first_attempt_parks_the_game_and_later_batches_are_refused ... ok
+test repo::apply::tests::the_plan_applier_deletes_rows_beyond_the_journal ... ok
+test repo::apply::tests::the_plan_applier_leaves_what_the_plan_does_not_name ... ok
+test repo::apply::tests::an_apply_attempt_waits_at_most_100_ms_for_the_lock_and_restores_the_5_s ... ok
+test repo::apply::tests::the_plan_applier_writes_deletes_sets_clocks_and_sets_journal_seq_exactly ... ok
+test thread::tests::a_queued_batch_of_a_game_that_must_continue_keeps_the_requirement_on_retry ... ok
+test thread::tests::a_refused_retry_parks_the_game_and_keeps_the_queue_in_order ... ok
+test thread::tests::classify_separates_what_a_retry_cures_from_what_parks ... ok
+test thread::tests::dropping_the_handle_joins_the_thread_and_closes_the_connection ... ok
+test thread::tests::runs_a_closure_on_a_separate_thread_and_returns_its_result ... ok
+test thread::tests::store_backlog_follows_the_age_of_the_oldest_batch_on_the_injected_clock ... ok
+test thread::tests::many_sync_calls_do_not_park_a_game_that_is_only_busy ... ok
+test thread::tests::batches_of_one_game_apply_in_order_and_a_retrying_backlog_costs_no_extra_attempt ... ok
+test thread::tests::the_backlog_as_a_whole_is_bounded_and_recovers ... ok
+test thread::tests::sync_backlog_forces_a_pass_and_times_out_on_the_injected_clock ... ok
+test open::tests::the_read_only_probe_and_read_connections_wait_for_a_lock ... ok
+test thread::tests::unpark_makes_the_next_attempt_require_continuity_until_one_applies ... ok
+test store::d4::tests::resume_row_reads_the_games_queued_move_after_flushing ... ok
+test store::d4::tests::apply_reconcile_waits_for_the_lock_no_longer_than_it_is_told ... ok
+test store::d4::tests::reconcile_deletes_a_move_only_after_flushing_its_game ... ok
+test thread::tests::a_sync_call_counts_its_timeout_from_the_call_and_makes_one_attempt_of_its_own ... ok
+test thread::tests::sync_backlog_succeeds_when_the_lock_is_released_inside_its_window ... ok
+test thread::tests::a_jump_of_the_injected_clock_is_noticed_within_the_poll_not_after_the_old_wait ... ok
+test thread::tests::a_forced_pass_waits_a_full_interval_after_a_slow_attempt ... ok
+test thread::tests::a_waiter_with_a_short_timeout_forces_a_pass_every_100_ms_at_most ... ok
+test thread::tests::the_thread_retries_on_the_doubling_schedule_of_the_injected_clock ... ok
+test thread::tests::a_waiter_forces_a_pass_every_quarter_of_its_timeout_and_not_more_often ... ok
+test repo::apply::tests::the_sql_applier_equals_the_model_and_leaves_an_empty_plan ... ok
+test thread::tests::a_head_that_stays_busy_is_parked_at_the_cap_and_the_game_behind_it_is_served ... ok
+
+failures:
+
+---- error::tests::ct_st_070_every_store_error_maps_to_its_catalogue_code stdout ----
+
+thread 'error::tests::ct_st_070_every_store_error_maps_to_its_catalogue_code' (51176993) panicked at crates/chess-store/src/error.rs:616:33:
+StoreExists: Gap("StoreExists") against SDD row Some(("StoreExists", "`Internal{id}` if returned from `CreateFreshStore`; that command is reached only after `StoreMissing`, so this is an unexpected recovery-state error (App SDD §11.4 F-A07; architecture §5.5)"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    error::tests::ct_st_070_every_store_error_maps_to_its_catalogue_code
+
+test result: FAILED. 194 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.62s
+
+error: test failed, to rerun pass `-p chess-store --lib`
+     Running tests/analysis_variations.rs (target/debug/deps/analysis_variations-542ea8391b884cec)
+
+running 17 tests
+test a_game_without_moves_reports_zero_of_zero ... ok
+test bad_evals_are_refused_and_write_nothing ... ok
+test ut_st_037_a_branch_from_the_final_position_is_refused_below_it_is_stored ... ok
+test an_eval_is_stored_as_given_from_whites_point_of_view_and_read_back ... ok
+test var_1_saving_a_key_twice_returns_the_stored_record_and_adds_no_row ... ok
+test a_second_upsert_of_a_ply_replaces_every_field ... ok
+test a_game_without_moves_has_no_anchor ... ok
+test the_variation_table_has_no_player_column ... ok
+test var_5_a_repeat_of_a_stored_key_is_returned_before_the_anchor_check ... ok
+test get_game_analysis_reports_the_job_state_and_unknown_games ... ok
+test one_line_per_row_nested_text_is_stored_verbatim_and_listed_by_anchor ... ok
+test var_6_an_unknown_game_is_not_found ... ok
+test var_2_and_3_each_distinct_key_is_its_own_row ... ok
+test var_7_and_8_delete_variation_removes_the_keyed_row_and_is_idempotent ... ok
+test var_9_an_empty_text_is_refused ... ok
+test d5r_01_a_variation_text_above_one_mib_is_refused_and_the_boundary_is_exact ... ok
+test var_10_concurrent_saves_of_one_key_give_one_row ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.46s
+
+     Running tests/apply.rs (target/debug/deps/apply-553ab6260e0517de)
+
+running 44 tests
+test a_move_writes_the_row_the_clocks_and_the_journal_sequence ... ok
+test a_batch_never_lowers_the_journal_sequence ... ok
+test a_start_record_for_an_existing_row_changes_nothing_but_the_sequence ... ok
+test a_clock_record_sets_the_game_clocks_and_an_untimed_one_clears_them ... ok
+test a_batch_for_a_game_without_a_row_is_not_found_and_an_empty_batch_is_a_no_op ... ok
+test a_journal_move_with_ply_zero_is_stored_at_ply_one ... ok
+test a_move_at_a_stored_ply_replaces_the_row ... ok
+test a_takeback_deletes_the_rows_above_to_ply_and_keeps_to_ply ... ok
+test a_completed_unrated_game_can_be_voided_by_a_record ... ok
+test a_game_end_replay_does_not_clear_analysis_used ... ok
+test a_batch_is_atomic ... ok
+test an_abort_followed_by_voided_is_refused ... ok
+test an_unreadable_void_record_writes_the_unreadable_termination_and_no_voided_by ... ok
+test a_whole_journal_restores_a_game_that_has_no_row ... ok
+test applying_a_whole_journal_gives_the_rows_of_the_fold ... ok
+test an_untimed_move_leaves_null_clocks_on_the_row_and_the_game ... ok
+test d3_a_refused_batch_parks_the_game_and_nothing_applies_over_the_hole ... ok
+test d3_a_game_end_voided_pair_with_a_bad_void_time_writes_nothing ... ok
+test applying_a_journal_again_changes_nothing ... ok
+test d3_unpark_after_the_cause_is_fixed_applies_the_parked_batch ... ok
+test d3rl_01_a_refused_gap_batch_with_a_terminal_record_changes_nothing ... ok
+test d3rl_01_before_any_batch_applied_the_journal_continues_at_seq_2 ... ok
+test d3rl_01_a_later_only_batch_after_unpark_is_refused_and_a_continuing_one_is_applied ... ok
+test d3rl_01_a_whole_journal_from_seq_1_is_accepted_after_unpark ... ok
+test d87_a_game_end_followed_by_voided_is_not_finalized ... ok
+test store_options_new_still_builds ... ok
+test d3rl_01_the_guard_belongs_to_the_unparked_game_only ... ok
+test a_terminal_record_with_a_non_positive_ended_at_is_refused_and_writes_nothing ... ok
+test d3_a_voided_record_with_a_non_positive_ended_at_is_refused_and_writes_nothing ... ok
+test d3_a_start_with_a_non_positive_wall_ms_is_refused_and_creates_no_game ... ok
+test d87_a_voided_record_never_un_settles_a_game_whose_ratings_were_settled ... ok
+test d3_the_end_time_rule_also_covers_a_record_that_would_change_no_row ... ok
+test the_other_kinds_change_no_row_but_the_journal_sequence ... ok
+test ut_st_085_a_voided_record_voids_a_row_that_is_not_yet_voided ... ok
+test d3_a_second_start_with_a_wrong_matchup_or_a_non_positive_wall_ms_is_refused ... ok
+test ut_st_085_an_already_voided_row_only_gets_the_journal_sequence ... ok
+test ut_st_089_a_start_only_journal_creates_the_row_with_started_at_equal_to_wall_ms ... ok
+test r17_a_second_start_that_names_another_game_is_refused_and_writes_nothing ... ok
+test a_start_with_a_wrong_game_an_unknown_player_or_wrong_kinds_is_refused ... ok
+test records_must_be_in_strictly_increasing_sequence_order ... ok
+test ut_st_082_finalize_live_equals_finalize_from_game_end_alone ... ok
+test each_result_text_is_applied_and_a_bad_one_is_refused ... ok
+test d3_a_start_whose_matchup_text_disagrees_with_the_kinds_is_refused_at_apply ... ok
+test each_game_end_reason_writes_the_domain_termination_text ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.82s
+
+     Running tests/apply_backlog.rs (target/debug/deps/apply_backlog-f2255cc9716480ab)
+
+running 13 tests
+test backlog_child_entry ... ok
+test a_fault_that_fires_once_is_retried_by_the_timer ... ok
+test a_locked_database_costs_one_short_attempt_and_the_backlog_drains_in_order ... ok
+test sync_backlog_with_an_empty_backlog_returns_at_once ... ok
+test ct_st_007_apply_with_a_fault_after_the_commit_is_retried_without_a_second_effect ... ok
+test ct_st_007_apply_with_a_fault_before_the_commit_changes_nothing_and_the_retry_succeeds ... ok
+test d3_09_a_live_command_is_refused_while_the_queue_cannot_drain_or_the_game_is_parked ... ok
+test a_process_killed_at_the_apply_failpoints_leaves_a_store_that_applies_the_batch_once ... ok
+test ct_st_008_a_database_locked_by_another_process_queues_play_and_drains_afterwards ... ok
+test a_game_parked_earlier_does_not_leave_a_stale_timer_to_the_next_backlog ... ok
+test sync_backlog_returns_within_one_attempt_of_its_timeout_under_a_lock ... ok
+test d3_09_a_live_terminal_command_applies_the_queued_batches_of_its_game_first ... ok
+test sync_backlog_is_busy_at_its_timeout_while_the_lock_is_held_and_ok_after ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.32s
+
+     Running tests/boundary.rs (target/debug/deps/boundary-8caea96e2f9da790)
+
+running 7 tests
+test ut_st_038_the_scanner_itself_finds_what_it_is_meant_to_find ... ok
+test durability_unsupported_carries_the_path_and_errno_in_the_variant_only ... ok
+test ut_st_080_display_prints_a_category_only_no_path_sql_or_identifier ... ok
+test ut_st_038_repositories_are_private_so_no_sql_or_row_key_leaves_the_crate ... ok
+test sql_text_exists_only_where_the_layering_rule_allows_it ... ok
+test ut_st_038_no_public_type_or_method_takes_or_returns_an_integer_identity ... ok
+test ut_st_038_a_planted_leak_in_the_d5_files_is_detected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/campaign.rs (target/debug/deps/campaign-a2fc13b46dcbd383)
+
+running 3 tests
+test campaign_child_entry ... ok
+test every_registered_failpoint_is_reached_by_a_row_or_accounted_for ... ok
+test the_failure_mode_campaign_over_every_store_command has been running for over 60 seconds
+test the_failure_mode_campaign_over_every_store_command ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 207.87s
+
+     Running tests/coordination.rs (target/debug/deps/coordination-76cba6f12338bb01)
+
+running 15 tests
+test child_entry ... ok
+test the_pending_part_b_marker_is_gone_from_open_rs ... ok
+test ct_st_013_newer_schema_is_refused_before_the_registry_is_touched ... ok
+test register_heartbeat_deregister_and_list_through_the_store ... ok
+test a_successful_first_launch_leaves_no_scratch_file ... ok
+test nf_3_a_stale_store_id_temp_with_a_reused_pid_does_not_break_the_first_launch ... ok
+test lease_rows_are_created_beaten_taken_over_and_deleted_by_owner ... ok
+test two_stores_in_one_process_share_one_registry_row ... ok
+test a_dead_process_row_does_not_block_an_upgrade ... ok
+test stale_lease_takeover_after_kill_9_with_two_processes ... ok
+test a_process_that_missed_its_heartbeats_for_30_s_is_stale_and_replaced_by_a_fresh_start ... ok
+test ct_st_014_a_live_process_of_another_version_refuses_the_open ... ok
+test d1_01_stale_scratch_files_of_dead_processes_are_removed_by_the_next_open ... ok
+test ct_st_015_an_upgrade_needs_no_other_live_process_and_refuses_before_the_backup ... ok
+test nf_1_concurrent_upgraders_do_not_destroy_each_others_backup ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s
+
+     Running tests/crash.rs (target/debug/deps/crash-5508fbc8f4957abe)
+
+running 11 tests
+test crash_child_entry ... ok
+test the_harness_reports_the_failpoint_the_child_died_at ... ok
+test a_child_that_fails_for_another_reason_is_reported_as_not_successful ... ok
+test skip_lets_the_first_hits_pass_in_the_child ... ok
+test a_kill_after_chess_db_is_created_leaves_a_directory_that_opens_as_a_first_launch ... ok
+test the_harness_reports_a_child_that_never_reached_its_failpoint ... ok
+test a_kill_after_store_id_keeps_the_identity_and_opens_as_a_first_launch ... ok
+test backup_after_copy_kill_preserves_a_completed_move ... ok
+test ct_st_090_a_kill_before_the_rename_keeps_the_old_copy_and_the_retry_succeeds ... ok
+test a_kill_at_every_sync_of_the_first_launch_leaves_a_directory_that_opens ... ok
+test a_kill_after_the_new_backup_and_before_the_upgrade_leaves_a_directory_that_upgrades ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+     Running tests/create_fresh.rs (target/debug/deps/create_fresh-2d90a9730ca9591f)
+
+running 8 tests
+test ct_st_016_child_holds_a_live_journal_lock ... ok
+test ct_st_016_refuses_a_live_journal_lock_without_changing_the_root ... ok
+test ct_st_016_refuses_schema_bearing_and_unreadable_databases_without_moving_traces ... ok
+test ct_st_016_refuses_committed_schema_in_a_wal_without_changing_database_files ... ok
+test ct_st_016_absent_database_completes_first_launch ... ok
+test ct_st_016_nonzero_schemaless_database_is_accepted ... ok
+test ct_st_016_collision_and_interrupted_partial_set_aside_are_never_reused ... ok
+test ct_st_016_empty_database_is_left_in_place_and_traces_are_moved_exactly ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests/create_fresh_interrupt.rs (target/debug/deps/create_fresh_interrupt-89865421be3314f5)
+
+running 7 tests
+test child_create_fresh_for_kill ... ok
+test ct_st_016_d158_import_from_the_archived_backup_works_after_the_retry ... ok
+test ct_st_016_d158_each_formerly_missed_name_is_moved ... ok
+test ct_st_016_d158_only_pre_restore_copies_refuse_the_open_and_are_set_aside ... ok
+test ct_st_016_d158_an_interrupted_retry_can_be_retried ... ok
+test ct_st_016_d158_a_kill_at_every_boundary_leaves_a_safe_state has been running for over 60 seconds
+test ct_st_016_d158_an_error_at_every_boundary_leaves_a_safe_state has been running for over 60 seconds
+test ct_st_016_d158_a_kill_at_every_boundary_leaves_a_safe_state ... ok
+test ct_st_016_d158_an_error_at_every_boundary_leaves_a_safe_state ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 103.17s
+
+     Running tests/d4_faults.rs (target/debug/deps/d4_faults-48ebfec99b3fdbc1)
+
+running 6 tests
+test the_failpoints_d4_owns_are_registered_and_wired ... ok
+test a_failed_database_step_leaves_the_damaged_journal_and_no_rebase ... ok
+test an_error_after_the_database_step_is_finished_by_the_next_resume ... ok
+test b_r03_an_error_between_the_link_and_the_removal_is_repaired_by_the_next_start ... FAILED
+test the_whole_journal_reaches_the_applier_in_one_call ... ok
+test an_error_inside_the_swap_is_finished_by_the_next_recovery ... ok
+
+failures:
+
+---- b_r03_an_error_between_the_link_and_the_removal_is_repaired_by_the_next_start stdout ----
+
+thread 'b_r03_an_error_between_the_link_and_the_removal_is_repaired_by_the_next_start' (51211752) panicked at crates/chess-store/tests/d4_faults.rs:205:53:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    b_r03_an_error_between_the_link_and_the_removal_is_repaired_by_the_next_start
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.06s
+
+error: test failed, to rerun pass `-p chess-store --test d4_faults`
+     Running tests/d4_fixes.rs (target/debug/deps/d4_fixes-75074ccf5171fb98)
+
+running 19 tests
+test d4r_02_write_rebase_file_answers_locked_when_a_rebase_exists ... ok
+test probe_counts_a_file_it_cannot_open_as_held_and_a_missing_one_as_free ... ok
+test an_unreadable_header_with_a_journal_seq_and_no_moves_is_rebuilt ... ok
+test d4r_05_the_whole_rebase_is_installed ... ok
+test d4r_03_close_final_refuses_a_symlink_at_the_done_name ... ok
+test d4r_03_close_final_refuses_a_dangling_symlink_at_the_done_name ... ok
+test d4r_06_a_rebase_from_the_store_reports_no_file_moved_aside ... ok
+test d4r_05_a_rebase_cut_at_a_stopped_clock_in_the_middle_is_not_installed ... ok
+test d4r_04_a_resume_finishes_a_close_for_a_final_game ... ok
+test d4r_06_the_report_names_the_file_just_made_not_the_highest_k ... ok
+test d4r_12_a_header_only_file_with_no_row_is_removed_only_if_it_is_this_games ... ok
+test a_store_without_an_identity_fails_the_scan_and_touches_nothing ... ok
+test d4r_04_the_same_inode_in_done_does_not_finish_a_close_for_a_game_in_progress ... ok
+test d4r_04_a_different_file_in_done_leaves_the_game_resumable ... ok
+test d4r_03_startup_does_not_delete_a_journal_because_of_a_symlink ... ok
+test the_damaged_move_never_follows_or_replaces_a_link_in_damaged ... ok
+test the_aside_move_of_an_incomplete_rebase_finishes_an_earlier_attempt ... ok
+test the_synthesized_start_carries_rated_and_custom_start_from_the_row ... ok
+test the_scan_lists_only_canonical_names_that_are_files ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.37s
+
+     Running tests/d4_fixes_faults.rs (target/debug/deps/d4_fixes_faults-03fa6b5be796d1fb)
+
+running 19 tests
+test d4r_race_child ... ok
+test installing_a_complete_rebase_syncs_the_journal_directory ... ok
+test removing_a_stale_rebase_syncs_the_journal_directory ... ok
+test b_r04_the_grace_lets_create_in_after_a_short_holder ... ok
+test b_r04_a_holder_that_outlasts_the_grace_keeps_its_file ... ok
+test resume_reports_a_noncollision_create_error_without_retrying ... ok
+test the_aside_move_of_an_incomplete_rebase_syncs_the_damaged_directory ... ok
+test the_damaged_move_syncs_both_directories ... ok
+test the_b_r03_repair_at_startup_syncs_the_journal_directory ... FAILED
+test d4r_01_a_second_resumer_of_an_empty_row_is_told_locked ... ok
+test d4r_01_a_resumer_that_meets_a_created_but_free_journal_resumes_on_it ... ok
+test d4r_01_a_rebase_in_flight_is_not_touched_by_a_resumer_without_a_lock ... ok
+test d4r_01_the_link_of_the_new_journal_never_replaces_a_journal_that_just_appeared ... ok
+test d4r_01_the_swap_leaves_a_journal_that_appeared_after_the_recheck ... ok
+test d4r_01_a_second_resumer_with_no_journal_never_moves_a_live_journal ... ok
+test d4r_02_the_loser_of_two_resumers_is_locked_not_write_failed ... ok
+test d4r_07_a_short_database_lock_does_not_fail_any_game ... ok
+test d4r_01_two_processes_resuming_a_game_with_no_journal_never_make_two_writers ... ok
+test d4r_07_the_startup_scan_waits_for_a_busy_database_at_most_its_budget ... ok
+
+failures:
+
+---- the_b_r03_repair_at_startup_syncs_the_journal_directory stdout ----
+
+thread 'the_b_r03_repair_at_startup_syncs_the_journal_directory' (51213471) panicked at crates/chess-store/tests/d4_fixes_faults.rs:745:53:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    the_b_r03_repair_at_startup_syncs_the_journal_directory
+
+test result: FAILED. 18 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.71s
+
+error: test failed, to rerun pass `-p chess-store --test d4_fixes_faults`
+     Running tests/d4_verify.rs (target/debug/deps/d4_verify-32208da3cae826d1)
+
+running 14 tests
+test a_row_with_a_journal_seq_and_no_moves_and_no_journal_is_rebuilt_not_created_empty ... ok
+test a_rebase_with_no_record_or_with_a_bad_tail_is_incomplete ... ok
+test a_final_game_whose_journal_is_ahead_of_the_store_is_not_damage ... ok
+test a_rebase_is_complete_when_it_ends_in_a_terminal_or_a_stopped_clock_only ... ok
+test a_final_game_whose_store_is_ahead_of_its_journal_is_moved_aside ... ok
+test a_header_only_journal_with_stored_moves_is_the_store_ahead ... ok
+test a_row_with_moves_and_a_zero_journal_seq_and_no_journal_is_rebuilt ... ok
+test a_journal_cut_inside_its_header_with_stored_moves_is_rebased_and_keeps_the_moves ... ok
+test b_r05_an_incomplete_rebase_is_moved_aside_and_the_game_rebuilt_at_startup ... ok
+test a_game_parked_at_one_start_is_parked_again_at_the_next_with_its_cause ... ok
+test observed_a_voided_after_an_applied_game_end_is_closed_without_being_applied ... ok
+test a_rebased_journal_that_ends_in_a_game_end_finalizes_the_game_at_startup ... ok
+test b_r05_an_incomplete_rebase_for_a_final_or_an_empty_row_is_moved_aside_and_nothing_is_built ... ok
+test the_rebuilt_start_preserves_seats_matchup_and_clock ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.49s
+
+     Running tests/d4_verify_faults.rs (target/debug/deps/d4_verify_faults-caa2922c8cef29b4)
+
+running 1 test
+test a_finalize_that_cannot_commit_at_startup_is_queued_and_the_journal_stays ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/d5_faults.rs (target/debug/deps/d5_faults-900dede5cb18904f)
+
+running 3 tests
+test the_d5_failpoints_are_registered_and_distinct_from_the_sdd_list ... ok
+test a_failed_requeue_does_not_use_up_the_once_per_start_retry ... ok
+test ct_st_007_a_fault_before_the_commit_changes_nothing_and_the_command_works_afterwards ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.65s
+
+     Running tests/drift_guard.rs (target/debug/deps/drift_guard-b608730820a5c20b)
+
+running 2 tests
+test migration_0001_equals_the_ddl_of_sdd_3_5_2 ... ok
+test migrated_schema_has_every_er_table_and_column_of_architecture_7_2 ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/fault_injection.rs (target/debug/deps/fault_injection-cd37809582fb357a)
+
+running 23 tests
+test an_unknown_failpoint_is_refused_at_install_and_at_trigger ... ok
+test a_plan_applies_only_under_its_directory_and_only_while_the_guard_lives ... ok
+test a_rule_without_once_fires_on_every_hit ... ok
+test a_nested_directory_plan_overrides_the_outer_one ... ok
+test a_second_plan_for_the_same_root_is_refused_until_the_first_guard_drops ... ok
+test a_root_with_a_parent_step_after_a_missing_component_is_refused_at_install ... ok
+test a_plan_and_a_context_match_across_a_symlinked_directory ... ok
+test every_sdd_failpoint_and_the_three_new_names_is_registered_and_reachable ... ok
+test skip_and_once_count_hits ... ok
+test the_text_form_parses_every_action_and_rejects_bad_input ... ok
+test delay_sleeps_and_continues ... ok
+test the_once_suffix_makes_a_parsed_rule_fire_once_after_its_skip ... ok
+test every_registered_name_accepts_every_action_kind ... ok
+test ct_st_085_a_failed_probe_sync_refuses_a_new_directory_and_writes_nothing ... ok
+test ct_st_085_the_probe_is_the_only_sync_that_refuses_with_a_path_and_errno ... ok
+test m30_a_failed_sync_of_store_id_fails_the_open_and_leaves_no_identity_file ... ok
+test m31_a_failed_directory_sync_after_store_id_fails_the_open ... ok
+test ct_st_090_an_error_before_the_rename_keeps_the_old_copy_and_removes_the_temp ... ok
+test ct_st_085_a_failed_probe_sync_leaves_an_existing_store_byte_identical ... ok
+test m22_a_copy_that_fails_verification_keeps_the_old_copy_and_the_upgrade_does_not_start ... ok
+test m16_a_failed_directory_sync_after_the_backup_rename_stops_the_upgrade ... ok
+test the_wired_failpoints_are_reached_by_the_real_open_and_upgrade ... ok
+test m17_a_failed_sync_of_the_backup_copy_keeps_the_old_copy_and_removes_the_temp ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+     Running tests/first_launch.rs (target/debug/deps/first_launch-c1935258b2fe4410)
+
+running 6 tests
+test child_first_launch_for_kill ... ok
+test child_opener ... ok
+test ds_store_files_are_not_traces_of_a_lost_store ... ok
+test ct_st_004_three_processes_opening_a_fresh_directory_lose_nothing_60_rounds ... ok
+test ct_st_004_concurrent_first_launches_never_delete_the_winners_database_200_rounds ... ok
+test rw1_01_a_first_launch_killed_at_a_random_instant_is_never_missing_afterwards has been running for over 60 seconds
+test rw1_01_a_first_launch_killed_at_a_random_instant_is_never_missing_afterwards ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 99.16s
+
+     Running tests/games.rs (target/debug/deps/games-85050f69cda9a170)
+
+running 19 tests
+test ct_st_080_store_half_a_game_row_without_moves_reads_as_zero_moves ... ok
+test stored_text_that_no_enum_accepts_is_corrupt_not_a_panic ... ok
+test rating_history_returns_game_linked_points_with_their_game_id ... ok
+test a_held_slot_is_slot_taken_naming_the_holder_and_nothing_is_inserted ... ok
+test a_half_claimed_slot_set_rolls_back_ut_st_043 ... ok
+test set_analysis_used_is_idempotent ... ok
+test a_voided_by_player_is_returned_as_a_player_id ... ok
+test list_unfinished_reads_games_not_slots ... ok
+test custom_start_is_derived_from_start_fen_and_is_never_rated ... ok
+test game_moves_returns_rows_in_ply_order_with_optional_clocks ... ok
+test list_games_applies_structural_keys_only_ut_st_060_part ... ok
+test computers_slot_in_cc_blocks_a_second_cc_but_not_a_human_game_ct_st_028_part ... ok
+test self_play_has_one_slot_and_one_id_twice ... ok
+test slots_hh_hc_and_cc_follow_architecture_7_4 ... ok
+test training_outside_human_against_computer_is_refused_by_the_schema ... ok
+test training_game_is_untimed_and_has_null_clocks ... ok
+test ut_st_092_a_second_start_with_the_same_id_returns_the_existing_game_unchanged ... ok
+test unknown_players_and_mismatched_matchups_are_refused ... ok
+test ut_st_092_start_writes_started_at_unchanged_and_the_row_reads_back ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+
+     Running tests/gate109_session_kill.rs (target/debug/deps/gate109_session_kill-d9de78a3f4b8b239)
+
+running 4 tests
+test gate109_session_kill_child_entry ... ok
+test kill_after_journal_game_end_recovers_and_finalizes_once ... ok
+test kill_after_reset_commit_reports_missing_voided_record_without_repeating_reset ... ok
+test kill_after_finalize_commit_closes_the_leftover_journal_once ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests/gate109_store_kill.rs (target/debug/deps/gate109_store_kill-0e8b3ca18b5d88c2)
+
+running 4 tests
+test gate109_restore_kill_child_entry ... ok
+test kill_at_restore_unlink_old_shm_reopens_and_completes_restore ... ok
+test kill_at_restore_rename_staged_reopens_and_completes_restore ... ok
+test kill_at_restore_unlink_old_wal_reopens_and_completes_restore ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+     Running tests/hardening.rs (target/debug/deps/hardening-8c759e9e1122d5bb)
+
+running 2 tests
+test nf_2_the_exception_does_not_apply_to_a_directory_with_a_store_in_it ... ok
+test nf_2_a_hot_rollback_journal_of_an_interrupted_first_creation_is_recovered ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/job_queue.rs (target/debug/deps/job_queue-fc8a3d5c64ce8f4b)
+
+running 13 tests
+test the_claim_lease_is_ten_seconds ... ok
+test a_done_job_never_goes_back ... ok
+test claim_with_an_empty_queue_is_none ... ok
+test owner_commands_on_a_job_that_is_not_running_or_not_there ... ok
+test a_heartbeat_dated_in_the_future_counts_as_fresh ... ok
+test ct_st_031_a_running_job_is_reclaimable_only_when_its_heartbeat_is_older_than_the_lease ... ok
+test a_running_job_without_a_heartbeat_is_stale ... ok
+test enqueue_job_is_idempotent_and_leaves_running_and_failed_jobs_alone ... ok
+test ct_st_032_a_worker_that_lost_the_job_cannot_touch_it ... ok
+test ct_st_030_claim_takes_the_lowest_queued_job_and_marks_it_running ... ok
+test complete_and_fail_are_idempotent_for_the_owner_that_already_did_it ... ok
+test enqueue_unevaluated_games_selects_finished_games_with_missing_evals ... ok
+test enqueue_failed_once_per_start_requeues_failed_jobs_once_per_open ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
+
+     Running tests/journal.rs (target/debug/deps/journal-8600d01488e89164)
+
+running 28 tests
+test rework::ch11_no_closing_clock_after_a_terminal_last_record ... ok
+test rework::ch11_the_closing_clock_stays_when_the_last_record_is_not_terminal ... ok
+test rework::rebase_input_with_bytes_and_records_that_disagree_is_refused ... ok
+test rework::rebase_of_a_rebased_file_is_idempotent_after_a_terminal_record_and_after_its_own_clock ... ok
+test a_record_the_reader_would_refuse_is_never_written ... ok
+test an_append_future_that_completes_does_not_poison ... ok
+test a_second_create_of_a_held_journal_is_locked_and_of_a_free_one_is_an_error_that_replaces_nothing ... ok
+test append_ignores_caller_sequence_and_uses_provider_sequence ... ok
+test create_writes_the_exact_header_with_mode_0600_and_syncs_a_new_file ... ok
+test a_body_over_the_limit_is_refused_leaves_the_file_alone_and_the_writer_usable ... ok
+test ct_st_083_untimed_null_clocks_survive_append_scan_and_reconcile ... ok
+test rework::unknown_fields_survive_a_rebase_verbatim ... ok
+test append_assigns_sequence_numbers_and_the_file_is_exactly_header_plus_records ... ok
+test ut_st_090_an_empty_intact_run_starts_with_the_synthesized_start ... ok
+test close_final_moves_the_file_to_done_without_replacing_and_releases_the_lock ... ok
+test the_no_replace_move_never_overwrites_and_changes_nothing_on_failure ... ok
+test settle_rebase_files_handles_the_crash_windows ... ok
+test the_writer_refuses_a_record_the_format_refuses_and_writes_nothing ... ok
+test move_aside_picks_the_first_unused_k_and_never_replaces_a_damaged_file ... ok
+test the_builder_synthesizes_only_for_a_store_source_not_for_both ... ok
+test the_builder_synthesizes_nothing_when_the_journal_wins ... ok
+test b_r05_an_incomplete_rebase_is_moved_aside_and_never_installed ... ok
+test the_rebase_file_steps_swap_the_new_journal_in_and_keep_the_old_one ... ok
+test write_rebase_file_refuses_an_existing_rebase_and_leaves_it ... ok
+test window_e_a_file_with_two_names_is_finished_by_the_removal_alone ... ok
+test ut_st_088_the_rebase_builder_copies_synthesizes_and_is_deterministic ... ok
+test a_store_without_store_id_gives_no_journal ... ok
+test a_dropped_append_future_poisons_the_writer_but_the_work_completes ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.94s
+
+     Running tests/journal_crash.rs (target/debug/deps/journal_crash-effb673c8081bffa)
+
+running 7 tests
+test crash_child_entry ... ok
+test ct_st_089_after_the_first_move_a_restart_renames_the_rebase_into_place ... ok
+test ct_st_087_a_cleaned_up_failure_then_a_kill_leaves_no_duplicate_and_no_damage ... ok
+test ct_st_088_the_states_between_the_two_links_and_the_removals_have_two_names ... ok
+test ct_st_003_a_kill_at_each_journal_failpoint_loses_no_acknowledged_record ... ok
+test ct_st_088_a_kill_at_each_of_the_six_rebase_points_is_repaired_to_the_same_result ... ok
+test ct_st_003_a_kill_between_the_last_move_and_game_end_leaves_the_move_for_every_reason ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.35s
+
+     Running tests/journal_faults.rs (target/debug/deps/journal_faults-989c59cc5dbb32dc)
+
+running 11 tests
+test ut_st_087_a_failed_cleanup_poisons_the_writer ... ok
+test a_failed_create_leaves_no_file ... ok
+test ut_st_087_a_partial_write_is_cleaned_up_and_the_next_append_reuses_the_seq ... ok
+test ut_st_087_a_failed_sync_with_a_successful_cleanup_leaves_the_file_as_before ... ok
+test ct_st_002_disk_full_and_read_only_are_write_failed_and_nothing_is_accepted ... ok
+test a_failed_directory_sync_in_close_final_is_an_error ... ok
+test a_failed_rebase_file_write_removes_the_rebase ... ok
+test errors_at_the_outer_failpoints_are_cleaned_up_too ... ok
+test ct_st_089_both_directories_are_synced_before_the_second_move ... ok
+test a_full_swap_makes_four_directory_syncs_and_one_file_sync ... ok
+test ct_st_001_the_append_passes_every_failpoint_and_returns_after_the_sync ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/journal_race.rs (target/debug/deps/journal_race-ad0f55e5709ec2e3)
+
+running 4 tests
+test race_child_entry ... ok
+test b_r04_a_create_that_loses_to_a_holder_reports_locked_and_leaves_the_file ... ok
+test b_r04_create_is_never_refused_by_a_probing_process ... ok
+test b_r04_create_is_never_refused_by_a_concurrent_probe ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.28s
+
+     Running tests/lifecycle.rs (target/debug/deps/lifecycle-853874a4646ea0e6)
+
+running 32 tests
+test d2r_03_abort_refuses_a_non_positive_ended_at_and_writes_nothing ... ok
+test a_game_voided_before_its_game_end_arrives_stays_voided_d_67_v ... ok
+test ct_st_028_an_unlisted_unfinished_game_rolls_the_whole_reset_back ... ok
+test d2r_03_finalize_refuses_a_non_positive_ended_at_and_an_empty_termination_and_writes_nothing ... ok
+test abort_sets_the_hash_releases_slots_queues_a_job_and_rates_nothing ... ok
+test d2r_03_the_store_does_not_check_time_order_journal_sequence_or_who_aborts ... ok
+test d2r_02_set_analysis_used_then_finalize_with_false_keeps_true ... ok
+test ct_st_028_reset_voids_a_suspended_game ... ok
+test ct_st_028_reset_voids_a_game_leased_by_this_process ... ok
+test ct_st_028_reset_voids_a_game_leased_by_another_process ... ok
+test d2r_02_finalize_stores_the_or_of_the_stored_flag_and_the_request_flag ... ok
+test d2r_02_the_latch_survives_a_restart_before_the_finalize ... ok
+test d3_live_void_paths_refuse_a_clock_at_or_below_zero ... ok
+test finalize_refuses_an_empty_hash_an_unknown_game_and_an_imported_row ... ok
+test m14_abort_of_a_voided_or_completed_game_is_already_final_and_changes_nothing ... ok
+test d2_02_the_store_orders_rating_rows_by_id_and_the_domain_by_at_then_id ... ok
+test invariant_first_row_must_be_an_initial_point ... ok
+test reset_with_no_unfinished_game_only_resets_and_a_second_reset_adds_a_second_point ... ok
+test invariant_names_each_kind_of_damage_and_treats_null_game_rows_as_points ... ok
+test m25_void_unreadable_of_a_finished_game_is_already_final_and_changes_nothing ... ok
+test ut_st_050_strict_rated_game_settles_both_sides_and_writes_rows_and_game_columns ... ok
+test f2_05_set_analysis_used_refuses_a_final_game_unless_the_flag_is_already_set ... ok
+test reset_edge_cases_computer_foreign_game_terminal_listed_game_and_duplicates ... ok
+test ut_st_035_the_hash_is_null_until_terminal_and_set_by_every_ending ... ok
+test ut_st_052_training_track_is_separate_and_k_counters_are_per_track ... ok
+test ut_st_051_rounding_vectors_black_win_and_draw ... ok
+test ut_st_053_self_play_custom_start_and_unrated_games_change_no_rating ... ok
+test ut_st_054_finalize_twice_is_already_final_and_changes_nothing ... ok
+test ut_st_086_void_half_zero_moves_hash_is_stored_and_lease_beat_reports_the_row ... ok
+test ut_st_055_history_sums_to_the_rating_and_the_invariant_holds ... ok
+test ut_st_056_two_games_against_one_computer_give_the_in_order_result ... ok
+test find_d2r_01_the_invariant_check_never_reports_a_false_violation_beside_a_writer ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.53s
+
+     Running tests/lifecycle_faults.rs (target/debug/deps/lifecycle_faults-0c34ecb428c4cee9)
+
+running 4 tests
+test ct_st_007_finalize_with_a_fault_before_commit_changes_nothing_and_the_retry_succeeds ... ok
+test ct_st_007_void_with_a_fault_before_commit_changes_nothing_and_the_retry_succeeds ... ok
+test ct_st_007_abort_with_a_fault_before_commit_changes_nothing_and_the_retry_succeeds ... ok
+test ct_st_007_reset_with_a_fault_before_commit_changes_nothing_and_the_retry_succeeds ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/model.rs (target/debug/deps/model-cf187968b11d4d42)
+
+running 1 test
+test the_store_agrees_with_a_plain_model ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.47s
+
+     Running tests/nf2_narrowed.rs (target/debug/deps/nf2_narrowed-e2f1681adc48894a)
+
+running 14 tests
+test injected::nf2_scratch_child_entry ... ok
+test nf2_1_an_interrupted_first_creation_is_completed_and_the_cap_has_room ... ok
+test injected::nf2_7_a_failed_copy_keeps_the_original_error ... ok
+test nf2_2_a_v1_store_with_a_player_keeps_its_error_and_chess_db_is_not_touched ... ok
+test nf2_3_a_v1_store_with_a_game_keeps_its_error ... ok
+test nf2_3b_a_game_without_any_player_still_keeps_the_error ... ok
+test injected::nf2_6_above_the_cap_the_copy_is_never_attempted ... ok
+test injected::nf2_8b_a_killed_opener_leaves_scratch_and_the_next_open_sweeps_it ... ok
+test injected::nf2_2b_a_store_with_data_reaches_the_copy_and_is_refused ... ok
+test nf2_4_a_schema_with_no_players_and_no_games_takes_the_exception ... ok
+test nf2_5_each_data_marker_alone_keeps_the_error ... ok
+test nf2_5b_benign_names_do_not_block_the_exception ... ok
+test nf2_8_a_copy_that_cannot_be_examined_keeps_the_error ... ok
+test nf2_6_a_database_above_the_copy_cap_is_not_copied_and_keeps_the_error ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+     Running tests/nf4_refusal.rs (target/debug/deps/nf4_refusal-e374c863b197aafc)
+
+running 14 tests
+test nf4_10_tables_with_user_version_zero_stay_corrupt ... ok
+test nf4_8_the_traces_are_checked_before_store_id_is_read ... ok
+test nf4_1_an_empty_directory_is_a_first_launch ... ok
+test nf4_2_a_zero_length_chess_db_alone_is_a_first_launch ... ok
+test nf4_9_a_schemaless_non_zero_database_beside_a_backup_is_refused ... ok
+test nf4_11_a_schema_without_store_id_opens_and_store_id_is_not_recreated ... ok
+test nf4_3_empty_database_with_store_id_and_an_empty_layout_is_a_first_launch ... ok
+test nf4_a_database_with_a_schema_is_never_refused_by_nf4 ... ok
+test nf4_12_and_13_benign_names_beside_an_empty_database_are_a_first_launch ... ok
+test nf4_7b_a_zero_length_database_beside_a_non_empty_wal_is_refused_untouched ... ok
+test rw1_01_a_zero_length_database_beside_a_journal_completes_as_a_first_launch ... ok
+test nf4_4_to_8_empty_database_beside_each_data_trace_is_refused_and_nothing_is_written ... ok
+test rw1_01_each_data_trace_beside_a_killed_creation_state_is_still_refused ... ok
+test rw1_01_a_schemaless_non_zero_database_beside_a_wal_completes_as_a_first_launch ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.80s
+
+     Running tests/open.rs (target/debug/deps/open-02b7cf8dbb8e2b51)
+
+running 37 tests
+test a_flag_wins_over_the_process_environment ... ok
+test a_path_that_is_a_file_is_unavailable_not_a_panic ... ok
+test a_garbled_store_id_file_is_corrupt_and_absent_is_none ... ok
+test a_done_journal_in_the_subdirectory_is_a_trace ... ok
+test a_newer_database_is_refused_by_the_migrator_and_equal_is_a_no_op ... ok
+test ct_st_012_a_file_that_is_not_a_database_is_corrupt_and_its_bytes_are_unchanged ... ok
+test a_database_of_another_program_with_user_version_zero_is_corrupt_and_untouched ... ok
+test a_failed_migration_rolls_back_and_leaves_the_backup ... ok
+test ct_st_016_any_trace_without_chess_db_is_store_missing_and_nothing_is_written ... ok
+test a_version_change_by_another_process_before_the_exclusive_lock_is_busy ... ok
+test ct_st_019_an_unwritable_backup_location_is_backup_failed_and_a_retry_succeeds ... ok
+test ct_st_005_readers_proceed_during_a_long_write_and_see_only_committed_rows ... ok
+test an_existing_directory_with_loose_permissions_is_reported_and_never_changed ... ok
+test an_interrupted_first_creation_is_a_first_launch_again ... ok
+test ct_st_010_first_launch_creates_the_layout_with_modes_0700_and_0600 ... ok
+test ct_st_013_a_newer_user_version_is_schema_too_new_and_nothing_is_written ... ok
+test data_dir_resolution_follows_flag_then_env_then_default ... ok
+test ensure_creates_the_layout_and_is_repeatable ... ok
+test ct_st_013_schema_too_new_is_decided_before_the_wal_pragma_can_touch_the_file ... ok
+test migrator_with_rejects_gaps_and_an_empty_list ... ok
+test ct_st_090_an_unwritable_directory_keeps_the_previous_copy_byte_identical ... ok
+test the_exclusive_guard_can_stop_an_upgrade_and_the_store_stays_at_its_version ... ok
+test the_default_clock_is_the_system_clock_in_milliseconds ... ok
+test the_v1_fixture_schema_part_is_the_migration_it_claims_to_copy ... ok
+test logs_config_and_empty_layout_are_not_traces_of_a_store ... ok
+test the_pool_size_option_is_honoured_and_at_least_one ... ok
+test data_survives_closing_and_reopening_the_store ... ok
+test ct_st_021_store_id_holds_a_uuid_and_the_creation_time_and_survives_reopen ... ok
+test ct_st_017_a_synthetic_v2_upgrades_the_v1_fixture_after_a_verified_backup ... ok
+test ct_st_017_the_v1_fixture_opens_at_v1_with_no_backup_and_data_intact ... ok
+test ct_st_019_an_existing_backup_is_replaced_by_a_verified_copy_and_the_upgrade_proceeds ... ok
+test ct_st_012_a_damaged_page_fails_quick_check_and_its_bytes_are_unchanged ... ok
+test ct_st_090_a_stale_temp_file_is_removed_and_never_counted_as_a_backup ... ok
+test ct_st_090_a_failed_attempt_leaves_the_previous_copy_byte_identical ... ok
+test ct_st_090_a_restored_pre_upgrade_copy_can_be_upgraded_again ... ok
+test ct_st_090_the_retry_after_a_rolled_back_migration_succeeds_without_a_manual_step ... ok
+test ct_st_004_in_process_two_stores_on_one_directory_write_without_loss ... ok
+
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.07s
+
+     Running tests/players.rs (target/debug/deps/players-868d1ecce4bda826)
+
+running 26 tests
+test a_repeated_parameter_set_is_refused_by_the_backstop_index_and_rolls_back ... ok
+test get_and_find_by_name_use_uuid_and_exact_name ... ok
+test preferences_update_replaces_and_rejects_invalid_json ... ok
+test a_computer_has_no_preferences_row ... ok
+test invalid_utf8_in_a_text_column_is_corrupt_not_internal ... ok
+test app_settings_upsert_and_read ... ok
+test choice_update_preferences_on_a_computer_creates_a_row_pinned ... ok
+test insert_computers_stores_profile_and_baseline_rating_rows ... ok
+test f_a04_initial_rating_points_carry_k_zero_and_no_game_pinned_not_ruled ... ok
+test a_computer_name_clash_with_a_human_is_name_taken ... ok
+test list_players_filters_by_kind_and_archived ... ok
+test register_uses_the_injected_clock_not_the_system_clock ... ok
+test choice_register_twice_with_the_same_id_is_not_idempotent_pinned ... ok
+test archive_is_idempotent_and_refused_while_a_game_is_in_progress ... ok
+test ut_st_039_concurrent_batches_with_the_same_index_one_wins_one_is_taken ... ok
+test the_default_roster_of_the_domain_stores_and_feeds_first_k_after ... ok
+test text_in_an_integer_column_is_corrupt_not_internal ... ok
+test register_writes_player_preferences_and_one_rating_row_per_track ... ok
+test ut_st_042_a_roster_batch_is_all_or_nothing ... ok
+test ut_st_039_roster_indexes_returns_every_stored_index_and_nothing_else ... ok
+test ut_st_039_schema_has_no_roster_class_column ... ok
+test ut_st_041_a_failed_register_rolls_back_every_row ... ok
+test registering_the_same_id_twice_is_an_invariant_violation ... ok
+test rename_changes_the_name_and_refuses_a_taken_one ... ok
+test ut_st_040_duplicate_name_is_name_taken_and_leaves_nothing_behind ... ok
+test ut_st_039_a_second_insert_with_the_same_seed_and_index_is_roster_index_taken ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests/recovery.rs (target/debug/deps/recovery-05c81e06ab4c9160)
+
+running 19 tests
+test a_first_launch_has_an_empty_recovery_report ... ok
+test b_r03_close_final_repairs_a_journal_that_already_has_its_done_name ... ok
+test a_row_with_no_journal_is_not_touched_by_the_scan ... ok
+test a_voided_row_with_no_voided_record_is_reported_and_left_for_the_repair ... ok
+test a_journal_of_no_game_is_left_alone_and_an_empty_one_is_removed ... ok
+test b_r03_a_different_file_in_done_is_damage_and_nothing_is_touched ... ok
+test an_interrupted_game_is_reconciled_and_keeps_its_journal ... ok
+test b_r03_a_journal_under_two_names_is_finished_by_the_scan ... FAILED
+test an_abort_record_is_applied_and_closed ... FAILED
+test a_journal_with_a_live_lock_is_skipped ... ok
+test a_voided_record_that_the_store_has_not_applied_is_applied_at_startup ... FAILED
+test a_final_game_with_a_damaged_journal_is_moved_aside_at_startup ... ok
+test an_unparked_game_is_repaired_by_the_next_resume ... ok
+test a_damaged_in_progress_journal_is_rebased_at_startup ... ok
+test ct_st_009_a_game_end_with_no_finalize_is_finalized_once_at_startup ... FAILED
+test files_that_are_not_journals_are_ignored ... ok
+test d_87_a_game_end_followed_by_voided_settles_no_rating_at_startup ... ok
+test one_bad_journal_never_stops_the_others ... ok
+test ct_st_084_pending_game_ends_are_finalized_in_ended_at_order ... ok
+
+failures:
+
+---- b_r03_a_journal_under_two_names_is_finished_by_the_scan stdout ----
+
+thread 'b_r03_a_journal_under_two_names_is_finished_by_the_scan' (51284575) panicked at crates/chess-store/tests/recovery.rs:389:53:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- an_abort_record_is_applied_and_closed stdout ----
+
+thread 'an_abort_record_is_applied_and_closed' (51284571) panicked at crates/chess-store/tests/recovery.rs:101:5:
+assertion failed: done_path(d.path(), 1).exists()
+
+---- a_voided_record_that_the_store_has_not_applied_is_applied_at_startup stdout ----
+
+thread 'a_voided_record_that_the_store_has_not_applied_is_applied_at_startup' (51284569) panicked at crates/chess-store/tests/recovery.rs:238:5:
+assertion failed: done_path(d.path(), 1).exists()
+
+---- ct_st_009_a_game_end_with_no_finalize_is_finalized_once_at_startup stdout ----
+
+thread 'ct_st_009_a_game_end_with_no_finalize_is_finalized_once_at_startup' (51284608) panicked at crates/chess-store/tests/recovery.rs:73:5:
+assertion failed: done_path(d.path(), 1).exists() && !jpath(d.path(), 1).exists()
+
+
+failures:
+    a_voided_record_that_the_store_has_not_applied_is_applied_at_startup
+    an_abort_record_is_applied_and_closed
+    b_r03_a_journal_under_two_names_is_finished_by_the_scan
+    ct_st_009_a_game_end_with_no_finalize_is_finalized_once_at_startup
+
+test result: FAILED. 15 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.04s
+
+error: test failed, to rerun pass `-p chess-store --test recovery`
+     Running tests/recovery_kill.rs (target/debug/deps/recovery_kill-f61730dea3eb8f21)
+
+running 7 tests
+test kill_child_entry ... ok
+test b_r03_a_kill_between_the_link_and_the_removal_is_repaired_at_startup ... FAILED
+test ct_st_009_a_kill_between_the_game_end_and_the_finalize_commit_finalizes_once ... FAILED
+test ct_st_088_the_resume_finishes_a_rebase_that_the_scan_did_not ... ok
+test ct_st_003_a_kill_between_the_move_and_the_game_end_applies_no_game_end ... ok
+test ct_st_003_a_kill_at_each_journal_failpoint_loses_no_acknowledged_move ... ok
+test ct_st_088_a_kill_at_each_of_the_six_rebase_failpoints_is_repaired ... ok
+
+failures:
+
+---- b_r03_a_kill_between_the_link_and_the_removal_is_repaired_at_startup stdout ----
+
+thread 'b_r03_a_kill_between_the_link_and_the_removal_is_repaired_at_startup' (51284905) panicked at crates/chess-store/tests/recovery_kill.rs:476:59:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- ct_st_009_a_kill_between_the_game_end_and_the_finalize_commit_finalizes_once stdout ----
+
+thread 'ct_st_009_a_kill_between_the_game_end_and_the_finalize_commit_finalizes_once' (51284908) panicked at crates/chess-store/tests/recovery_kill.rs:418:9:
+assertion failed: done_path(dir.path(), 1).exists()
+
+
+failures:
+    b_r03_a_kill_between_the_link_and_the_removal_is_repaired_at_startup
+    ct_st_009_a_kill_between_the_game_end_and_the_finalize_commit_finalizes_once
+
+test result: FAILED. 5 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.63s
+
+error: test failed, to rerun pass `-p chess-store --test recovery_kill`
+     Running tests/relative_path.rs (target/debug/deps/relative_path-5add7155ab3963e9)
+
+running 1 test
+test a_relative_directory_named_like_a_sqlite_uri_is_used_as_a_path ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/restore.rs (target/debug/deps/restore-f754182e44b61733)
+
+running 26 tests
+test a_first_launch_writes_no_automatic_backup_and_the_next_start_does ... ok
+test a_backup_newer_than_this_build_is_schema_too_new_and_changes_nothing ... ok
+test a_replay_that_breaks_the_rating_invariant_refuses_the_restore ... ok
+test a_locked_journal_refuses_the_restore ... ok
+test a_damaged_chess_db_is_kept_aside_byte_for_byte ... ok
+test a_stale_stage_file_of_an_earlier_restore_is_removed_first ... ok
+test a_stale_or_dead_process_row_does_not_refuse_the_restore ... ok
+test a_backup_at_this_builds_version_is_not_too_new ... ok
+test another_live_process_refuses_the_restore_and_our_own_row_does_not ... ok
+test a_created_game_whose_slot_is_taken_goes_to_unrestored ... ok
+test a_created_human_computer_game_holds_only_the_humans_slot ... ok
+test a_created_computer_game_holds_a_slot_for_each_computer ... ok
+test ct_st_053_a_backup_that_does_not_verify_leaves_everything_untouched ... ok
+test ct_st_050_a_second_restore_changes_nothing_that_counts ... ok
+test ct_st_050_the_journals_bring_the_backup_up_to_date ... ok
+test restore_into_a_directory_without_chess_db_keeps_nothing_aside ... ok
+test ct_st_051_a_player_created_after_the_backup_sends_the_journal_to_unrestored ... ok
+test ct_st_051_unrestored_never_replaces_an_earlier_file ... ok
+test ct_st_081_a_backup_of_an_older_schema_is_migrated_before_the_replay ... ok
+test the_old_wal_and_shm_go_aside_and_do_not_stay_beside_the_new_database ... ok
+test ct_st_086_a_voided_journal_replays_the_void_from_the_record ... ok
+test the_restored_database_has_no_liveness_rows_and_opens_as_a_store ... ok
+test the_old_database_is_kept_aside_and_a_name_is_never_replaced ... ok
+test ct_st_050_finalises_in_end_order_not_uuid_order ... ok
+test unreadable_and_foreign_journals_go_to_unrestored_with_their_reasons ... ok
+test ut_st_089_a_start_only_journal_creates_the_game_with_the_records_wall_time ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.81s
+
+     Running tests/restore_faults.rs (target/debug/deps/restore_faults-ebab8132e4fd8c79)
+
+running 9 tests
+test the_restore_failpoints_are_reached_by_the_real_restore ... ok
+test ct_st_053_an_error_after_the_replay_leaves_the_original_untouched ... ok
+test ct_st_053_an_error_before_the_rename_leaves_the_original_untouched ... ok
+test ct_st_053_an_error_after_the_old_database_is_linked_aside_undoes_the_links ... ok
+test nothing_after_the_rename_fails_the_restore ... ok
+test ct_st_053_a_failed_sidecar_unlink_or_staged_rename_keeps_old_wal_state_readable ... ok
+test ct_st_053_a_failed_copy_or_verification_of_the_stage_leaves_the_original_untouched ... ok
+test ct_st_053_a_failed_apply_during_the_replay_leaves_the_original_untouched ... ok
+test ct_st_053_a_failed_sync_of_the_stage_file_or_directory_leaves_the_original_untouched ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.45s
+
+     Running tests/restore_kill.rs (target/debug/deps/restore_kill-ad25435a20e2ef4b)
+
+running 5 tests
+test restore_kill_child_entry ... ok
+test a_kill_at_restore_after_replay_loses_no_completed_move ... ok
+test a_kill_at_restore_before_rename_loses_no_completed_move ... ok
+test a_kill_at_restore_after_aside_loses_no_completed_move ... ok
+test a_kill_at_restore_after_rename_loses_no_completed_move ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 50.13s
+
+     Running tests/resume.rs (target/debug/deps/resume-cb6bc6b2fff11b4f)
+
+running 22 tests
+test a_game_with_no_row_cannot_be_resumed ... ok
+test a_parked_game_is_refused_until_unparked_and_then_the_whole_journal_repairs_it ... ok
+test a_torn_tail_with_the_store_ahead_is_damage ... ok
+test a_row_with_no_journal_resumes_with_zero_moves_and_a_header_only_file ... ok
+test a_game_end_followed_by_voided_is_voided_and_settles_no_rating ... ok
+test an_intact_journal_is_applied_and_the_writer_continues ... ok
+test a_second_resume_changes_nothing ... ok
+test a_store_ahead_of_the_journal_is_damage_and_keeps_every_stored_row ... ok
+test a_held_journal_is_locked_and_untouched ... ok
+test a_journal_that_the_store_refuses_parks_the_game_on_resume ... ok
+test a_cut_header_for_an_empty_row_is_written_again ... ok
+test a_damaged_middle_with_a_longer_store_is_rebased ... ok
+test an_intact_journal_of_a_final_game_is_returned_for_closing ... ok
+test a_torn_tail_is_cut_before_the_next_append ... ok
+test an_undecodable_tail_takes_the_path_of_a_damaged_middle ... ok
+test ct_st_080_a_slot_conflict_leaves_no_journal ... ok
+test nothing_readable_in_either_is_unreadable_and_touches_nothing ... ok
+test an_unreadable_header_is_rebuilt_from_the_row_and_the_stored_moves ... ok
+test ct_st_089_a_complete_rebase_is_renamed_into_place_by_the_no_journal_path ... ok
+test b_r05_an_incomplete_rebase_is_moved_aside_and_the_game_is_rebuilt_from_the_store ... ok
+test the_journal_wins_where_the_rows_differ ... ok
+test ut_st_091_a_final_or_voided_game_is_moved_aside_and_not_rebased ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.77s
+
+     Running tests/rowio.rs (target/debug/deps/rowio-01a3ca39128aa0cc)
+
+running 20 tests
+test ct_st_060_the_snapshot_does_not_see_later_commits ... ok
+test ct_st_060_the_export_snapshot_holds_every_table_as_typed_rows ... ok
+test an_import_is_refused_while_another_process_is_live ... ok
+test ct_st_063_a_failure_in_the_middle_rolls_back_the_players_before_it ... ok
+test ct_st_062_a_replace_cannot_change_the_kind_of_a_player ... ok
+test ct_st_062_a_replace_may_keep_the_players_own_name ... ok
+test ct_st_061_an_import_inserts_players_games_and_rows_and_keeps_a_verified_copy ... ok
+test ct_st_063_a_rating_that_breaks_the_invariant_rolls_the_whole_import_back ... ok
+test ct_st_062_a_game_that_is_open_is_skipped_and_reported ... ok
+test ct_st_062_replace_swaps_the_player_and_the_game_with_their_rows ... ok
+test ct_st_062_keep_both_adds_a_second_identity_beside_the_first ... ok
+test ct_st_061_the_pre_import_copy_postpones_the_automatic_backup ... ok
+test an_exported_snapshot_imports_into_a_fresh_store_unchanged ... ok
+test ct_st_060_the_export_waits_for_the_backlog ... ok
+test the_five_lookups_find_what_the_preview_needs ... ok
+test pending_journals_are_replayed_before_the_copy_and_the_import ... ok
+test ct_st_063_an_unfinished_game_takes_slots_and_a_held_slot_refuses_it ... ok
+test ct_st_063_an_inconsistent_plan_is_refused ... ok
+test ct_st_063_a_stale_plan_is_refused_with_a_typed_error_and_changes_nothing ... ok
+test two_pre_import_copies_never_replace_each_other ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.34s
+
+     Running tests/rowio_faults.rs (target/debug/deps/rowio_faults-412187c2d993d6af)
+
+running 7 tests
+test import_kill_child_entry ... ok
+test the_import_failpoints_are_reached_by_the_real_import ... ok
+test an_error_before_the_commit_rolls_the_whole_import_back ... ok
+test an_error_after_the_pre_import_copy_leaves_the_rows_and_a_whole_copy ... ok
+test a_failed_pre_import_copy_stops_the_import_before_anything_is_written ... ok
+test a_kill_at_import_after_pre_import_leaves_the_old_rows_and_a_whole_copy ... ok
+test a_kill_at_import_before_commit_leaves_the_old_rows_and_a_whole_copy ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.70s
+
+     Running tests/schema.rs (target/debug/deps/schema-d575464616895fc0)
+
+running 13 tests
+test schema_has_no_roster_class_column_and_no_stats_views ... ok
+test preferences_json_must_be_valid_and_present ... ok
+test ut_st_034_uuid_is_lower_case_and_36_long ... ok
+test ut_st_031_roster_seed_and_index_pair_is_unique ... ok
+test ut_st_032_names_are_case_sensitive_and_nonempty ... ok
+test ut_st_036_error_permille_range_and_distinct_by_one ... ok
+test ut_st_030_training_must_be_untimed_human_against_computer ... ok
+test ut_st_030_result_must_match_status ... ok
+test ut_st_033_slot_key_is_player_and_mode ... ok
+test ut_st_031_parameter_set_is_unique_with_null_uci_elo_comparable ... ok
+test other_constraints_reject_the_bad_row ... ok
+test ut_st_035_content_hash_is_null_exactly_while_in_progress ... ok
+test ut_st_084_new_checks_reject_the_bad_row ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running tests/startup_bench.rs (target/debug/deps/startup_bench-b547d58e626611a9)
+
+running 1 test
+test bm_st_02_open_quick_check_and_scan_on_a_seeded_database ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.18s
+
+     Running tests/stats_bench.rs (target/debug/deps/stats_bench-db01bd7af86c6bc2)
+
+running 1 test
+test bm_st_03_ten_thousand_game_fixture ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.02s
+
+     Running tests/stats_rows.rs (target/debug/deps/stats_rows-2165d416ac8f19fb)
+
+running 16 tests
+test rating_points_without_a_game_are_not_games ... ok
+test no_sql_view_exists ... ok
+test a_computers_label_is_its_current_strict_band ... ok
+test imported_games_name_no_player_and_are_not_rows ... ok
+test the_reset_window_is_started_at_greater_or_equal ... ok
+test f2_02_a_game_without_a_start_time_is_listed_last ... ok
+test f2_01_an_imported_game_with_both_seats_is_not_a_statistics_row ... ok
+test f2_03_equal_start_times_are_ordered_by_id_and_a_limit_keeps_the_lower_id ... ok
+test d5r_03_games_for_history_and_list_games_use_the_same_key ... ok
+test d5r_03_stats_rows_are_ordered_by_start_then_id_and_limit_is_the_oldest_n ... ok
+test limit_keeps_the_first_n_in_start_order ... ok
+test unknown_players_are_not_found ... ok
+test head_to_head_takes_both_seats_and_only_that_opponent ... ok
+test the_side_key_selects_the_seat_and_sets_the_colour ... ok
+test games_for_history_returns_whole_rows_of_every_kind_with_window_and_limit ... ok
+test ut_st_060_stats_rows_apply_no_counting_predicate ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s
+
+     Running tests/tie_break.rs (target/debug/deps/tie_break-5a692a72b19af292)
+
+running 4 tests
+test the_order_by_scanner_finds_what_it_is_meant_to_find ... ok
+test tie_break_is_named_in_every_order_by ... ok
+test equal_start_times_are_ordered_by_id_whichever_seat_the_player_has ... ok
+test equal_start_times_are_ordered_by_id_after_analyze ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+   Doc-tests chess_store
+
+running 1 test
+test crates/chess-store/src/lib.rs - (line 13) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.49s
+
+error: 5 targets failed:
+    `-p chess-store --lib`
+    `-p chess-store --test d4_faults`
+    `-p chess-store --test d4_fixes_faults`
+    `-p chess-store --test recovery`
+    `-p chess-store --test recovery_kill`

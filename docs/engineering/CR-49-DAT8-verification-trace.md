@@ -1,5 +1,7 @@
 # CR-49 DAT-8 requirements and verification trace
 
+> **Superseded by CR-54 on 2026-12-02; history only.** CT-ST-091, CT-ST-092, CT-ST-093, IT-DAT5-01 and A-DAT8-01 are withdrawn, Not Run, and their IDs are not reused. Risk statements below are out of date: `chess-a0r.22.11` and `.22.12` are open, accepted risks for the new design; `.22.13` and `.22.14` are closed as not applicable. The text below is unchanged. DAT-8 trace under CR-54: `CR-54-DAT-verification-trace.md`.
+
 **Artifact:** CR49-SE-RVTM-01 · **Version:** 1.1 · **Date:** 2026-12-02 · **Owner:** Systems Engineer · **Stance:** Engineer
 
 Controlled reconciliation under approved CR-49 (`chess-a0r.3.101`, B13; carried into B14); independent review and CR-45 G2 remain pending. DAT-8 in `docs/requirements.md` is a child of DAT-5. Source: Brian's L1, D1 and boundary decisions `chess-a0r.22.7`–`.22.9`, and `.pm/CR-45-Store-recovery-design-B12.md` v1.2 §§10.1, 10.5, 10.8–10.10. DAT-5's original statement is retained in the requirements document and verbatim in `.pm/CR-45-DAT5-SE-proposal-B12.md`.

@@ -628,6 +628,12 @@ fn cases() -> Vec<Case> {
 /// that is neither reached by a row nor listed here fails the campaign.
 const NOT_REACHED_BY_A_STORE_COMMAND: &[(&str, &str)] = &[
     (
+        "set_aside.after_reserve",
+        "Store::create_fresh, which needs no open store: create_fresh_interrupt.rs",
+    ),
+    ("set_aside.after_rename", "same"),
+    ("set_aside.sync", "same"),
+    (
         "finalize.after_journal_end",
         "session sequence in chess-app (journal GameEnd then finalize); D2 follow-up chess-a0r.3.60",
     ),

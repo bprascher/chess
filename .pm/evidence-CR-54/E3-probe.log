@@ -1,0 +1,124 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling autocfg v1.5.1
+   Compiling libc v0.2.191
+   Compiling bitflags v2.13.2
+   Compiling cfg-if v1.0.5
+   Compiling arrayvec v0.7.8
+   Compiling serde_core v1.0.229
+   Compiling rand_core v0.10.1
+   Compiling once_cell v1.21.4
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.15
+   Compiling getrandom v0.4.3
+   Compiling thiserror v2.0.21
+   Compiling pkg-config v0.3.34
+   Compiling cc v1.11.1
+   Compiling vcpkg v0.2.15
+   Compiling rustix v1.1.6
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.229
+   Compiling pin-project-lite v0.2.17
+   Compiling num-traits v0.2.19
+   Compiling serde_json v1.0.154
+   Compiling crc32fast v1.5.3
+   Compiling sha1_smol v1.0.1
+   Compiling fastrand v2.5.0
+   Compiling tracing-core v0.1.36
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling smallvec v1.16.5
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling fallible-iterator v0.3.0
+   Compiling quick-error v1.2.3
+   Compiling libsqlite3-sys v0.39.1
+   Compiling fnv v1.0.7
+   Compiling bit-vec v0.10.1
+   Compiling syn v3.0.9
+   Compiling syn v2.0.119
+   Compiling tokio v1.54.1
+   Compiling bit-set v0.11.1
+   Compiling chacha20 v0.10.2
+   Compiling rand_xorshift v0.5.0
+   Compiling regex-syntax v0.8.11
+   Compiling unarray v0.1.4
+   Compiling core_detect v1.0.0
+   Compiling uuid v1.29.0
+   Compiling errno v0.3.14
+   Compiling wait-timeout v0.2.1
+   Compiling rand v0.10.3
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_derive v1.0.229
+   Compiling btoi v0.5.0
+   Compiling shakmaty v0.30.2
+   Compiling tracing-attributes v0.1.31
+   Compiling tempfile v3.27.0
+   Compiling rusty-fork v0.3.1
+   Compiling proptest v1.12.0
+   Compiling tracing v0.1.44
+   Compiling rusqlite v0.41.1
+   Compiling chess-rules v0.0.0 (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/export/crates/chess-rules)
+warning: chess-rules@0.0.0: ECO table: 3865 rows, 3865 positions, 0 duplicate positions
+   Compiling chess-domain v0.0.0 (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/export/crates/chess-domain)
+   Compiling chess-store v0.0.0 (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/export/crates/chess-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.35s
+     Running tests/zz_probe.rs (/private/tmp/claude-501/-Users-brianprascher-Projects-chess/942b20bf-0146-40ad-8dd3-c7dcd57dd5f8/scratchpad/tgt/debug/deps/zz_probe-9647d0d301e82538)
+
+running 7 tests
+backups is a file: open=Err(Missing) create_fresh=Err(Unavailable { cause: Io(NotADirectory) })
+test probe_backups_regular_file ... ok
+wal at=None: ok moved=9 wal kept=true
+wal@0: refused open changed ["chess.db-shm"]
+variant ok journal/damaged/a.1.jnl Absent
+wal at=Some(0): ok moved=9 wal kept=true
+wal@1: refused open changed ["chess.db-shm"]
+wal at=Some(1): ok moved=8 wal kept=true
+test probe_schemaless_database_with_live_wal_frames ... ok
+Absent real set_aside.after_reserve@0: store.id_present=true restore=OK changed=true
+probe result: Err(DurabilityUnsupported { path: "/var/folders/q2/qpwtck696g3d0l6gwwhczlg00000gn/T/.tmpXEaOC4", errno: 45 }); fired=1; root=["logs", "missing-2026-12-03", "config.toml"]
+test probe_volume_probe_failure_still_moves_everything ... ok
+variant ok journal/unrestored/a.jnl Absent
+empty db + junk journal: create_fresh Ok(())
+test probe_zero_length_db_with_nonempty_journal_and_provenance ... ok
+Absent real set_aside.after_rename@0: store.id_present=false restore=Corrupt changed=false
+variant ok journal/a.jnl.rebase Absent
+test probe_sync_barrier_positions ... ok
+variant ok backups/sub/x Absent
+Absent real set_aside.after_rename@1: store.id_present=false restore=Corrupt changed=false
+variant ok chess.db.pre-restore-1.2 Absent
+Absent real set_aside.after_rename@2: store.id_present=false restore=Corrupt changed=false
+variant ok journal/damaged/a.1.jnl Empty
+Absent real set_aside.sync@0: store.id_present=true restore=OK changed=true
+variant ok journal/unrestored/a.jnl Empty
+Absent real set_aside.sync@1: store.id_present=false restore=Corrupt changed=false
+variant ok journal/a.jnl.rebase Empty
+Absent real set_aside.sync@2: store.id_present=false restore=Corrupt changed=false
+variant ok backups/sub/x Empty
+variant ok chess.db.pre-restore-1.2 Empty
+Absent real set_aside.sync@3: store.id_present=false restore=Corrupt changed=false
+variant ok journal/damaged/a.1.jnl Schemaless
+Absent real set_aside.sync@4: store.id_present=false restore=Corrupt changed=false
+variant ok journal/unrestored/a.jnl Schemaless
+Absent real set_aside.sync@5: store.id_present=false restore=Corrupt changed=false
+variant ok journal/a.jnl.rebase Schemaless
+Absent real set_aside.sync@6: store.id_present=false restore=Corrupt changed=false
+variant ok backups/sub/x Schemaless
+variant ok chess.db.pre-restore-1.2 Schemaless
+test probe_journal_and_backup_variants ... ok
+Empty real set_aside.after_reserve@0: store.id_present=true restore=OK changed=true
+Empty real set_aside.after_rename@0: store.id_present=false restore=Corrupt changed=false
+Empty real set_aside.after_rename@1: store.id_present=false restore=Corrupt changed=false
+Empty real set_aside.after_rename@2: store.id_present=false restore=Corrupt changed=false
+Empty real set_aside.sync@0: store.id_present=true restore=OK changed=true
+Empty real set_aside.sync@1: store.id_present=false restore=Corrupt changed=false
+Empty real set_aside.sync@2: store.id_present=false restore=Corrupt changed=false
+Empty real set_aside.sync@3: store.id_present=false restore=Corrupt changed=false
+Empty real set_aside.sync@4: store.id_present=false restore=Corrupt changed=false
+Empty real set_aside.sync@5: store.id_present=false restore=Corrupt changed=false
+Empty real set_aside.sync@6: store.id_present=false restore=Corrupt changed=false
+real states: 22
+test probe_real_store_every_boundary_restore_and_import ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 10.22s
+

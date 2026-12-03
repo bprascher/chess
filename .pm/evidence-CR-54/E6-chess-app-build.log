@@ -1,0 +1,321 @@
+   Compiling getrandom v0.4.3
+warning: chess-rules@0.0.0: ECO table: 3865 rows, 3865 positions, 0 duplicate positions
+   Compiling chess-domain v0.0.0 (/Users/brianprascher/Projects/chess/crates/chess-domain)
+   Compiling tempfile v3.27.0
+   Compiling chess-store v0.0.0 (/Users/brianprascher/Projects/chess/crates/chess-store)
+   Compiling chess-app v0.0.0 (/Users/brianprascher/Projects/chess/crates/chess-app)
+error: function `personality_to_engine` is never used
+ --> crates/chess-app/src/convert.rs:6:15
+  |
+6 | pub(crate) fn personality_to_engine(
+  |               ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `-D dead-code` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+
+error: function `uci_range_from_engine` is never used
+  --> crates/chess-app/src/convert.rs:22:15
+   |
+22 | pub(crate) fn uci_range_from_engine(range: EloRange) -> UciEloRange {
+   |               ^^^^^^^^^^^^^^^^^^^^^
+
+error: enum `CancelMode` is never used
+  --> crates/chess-app/src/gateway.rs:33:17
+   |
+33 | pub(crate) enum CancelMode {
+   |                 ^^^^^^^^^^
+
+error: enum `DrawDecision` is never used
+  --> crates/chess-app/src/gateway.rs:39:17
+   |
+39 | pub(crate) enum DrawDecision {
+   |                 ^^^^^^^^^^^^
+
+error: variant `Unavailable` is never constructed
+  --> crates/chess-app/src/gateway.rs:47:5
+   |
+45 | pub(crate) enum ContextError {
+   |                 ------------ variant in this enum
+46 |     #[error("the game context is unavailable")]
+47 |     Unavailable,
+   |     ^^^^^^^^^^^
+   |
+   = note: `ContextError` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+error: constant `AUDIT_CAPACITY` is never used
+  --> crates/chess-app/src/gateway.rs:62:7
+   |
+62 | const AUDIT_CAPACITY: usize = 1024;
+   |       ^^^^^^^^^^^^^^
+
+error: struct `ActiveProfile` is never constructed
+  --> crates/chess-app/src/gateway.rs:65:8
+   |
+65 | struct ActiveProfile {
+   |        ^^^^^^^^^^^^^
+
+error: struct `PlannedComputerMove` is never constructed
+  --> crates/chess-app/src/gateway.rs:69:8
+   |
+69 | struct PlannedComputerMove {
+   |        ^^^^^^^^^^^^^^^^^^^
+
+error: function `plan_computer_move` is never used
+  --> crates/chess-app/src/gateway.rs:74:4
+   |
+74 | fn plan_computer_move(
+   |    ^^^^^^^^^^^^^^^^^^
+
+error: enum `AuditDecision` is never used
+   --> crates/chess-app/src/gateway.rs:126:17
+    |
+126 | pub(crate) enum AuditDecision {
+    |                 ^^^^^^^^^^^^^
+
+error: struct `AuditEntry` is never constructed
+   --> crates/chess-app/src/gateway.rs:133:19
+    |
+133 | pub(crate) struct AuditEntry {
+    |                   ^^^^^^^^^^
+
+error: struct `AuditLog` is never constructed
+   --> crates/chess-app/src/gateway.rs:142:8
+    |
+142 | struct AuditLog {
+    |        ^^^^^^^^
+
+error: methods `append` and `mark_engine_failure` are never used
+   --> crates/chess-app/src/gateway.rs:148:8
+    |
+147 | impl AuditLog {
+    | ------------- methods in this implementation
+148 |     fn append(&mut self, purpose: EnginePurpose, decision: AuditDecision) -> u64 {
+    |        ^^^^^^
+...
+168 |     fn mark_engine_failure(&mut self, seq: u64) {
+    |        ^^^^^^^^^^^^^^^^^^^
+
+error: function `lock_audit` is never used
+   --> crates/chess-app/src/gateway.rs:175:4
+    |
+175 | fn lock_audit(log: &Mutex<AuditLog>) -> MutexGuard<'_, AuditLog> {
+    |    ^^^^^^^^^^
+
+error: function `lock_active` is never used
+   --> crates/chess-app/src/gateway.rs:179:4
+    |
+179 | fn lock_active<H>(
+    |    ^^^^^^^^^^^
+
+error: struct `SearchRegistration` is never constructed
+   --> crates/chess-app/src/gateway.rs:185:8
+    |
+185 | struct SearchRegistration<'a, H> {
+    |        ^^^^^^^^^^^^^^^^^^
+
+error: trait `GameContextProvider` is never used
+   --> crates/chess-app/src/gateway.rs:198:18
+    |
+198 | pub(crate) trait GameContextProvider: Send + Sync {
+    |                  ^^^^^^^^^^^^^^^^^^^
+
+error: trait `LiveGameProvider` is never used
+   --> crates/chess-app/src/gateway.rs:205:18
+    |
+205 | pub(crate) trait LiveGameProvider: Send + Sync {
+    |                  ^^^^^^^^^^^^^^^^
+
+error: trait `AnalysisUsedSink` is never used
+   --> crates/chess-app/src/gateway.rs:209:18
+    |
+209 | pub(crate) trait AnalysisUsedSink: Send + Sync {
+    |                  ^^^^^^^^^^^^^^^^
+
+error: trait `EngineFactory` is never used
+   --> crates/chess-app/src/gateway.rs:217:18
+    |
+217 | pub(crate) trait EngineFactory: Send + Sync {
+    |                  ^^^^^^^^^^^^^
+
+error: struct `EngineGateway` is never constructed
+   --> crates/chess-app/src/gateway.rs:253:19
+    |
+253 | pub(crate) struct EngineGateway<F: EngineFactory, P, A: AnalysisUsedSink> {
+    |                   ^^^^^^^^^^^^^
+
+error: multiple associated items are never used
+   --> crates/chess-app/src/gateway.rs:267:19
+    |
+261 | / impl<F, P, A> EngineGateway<F, P, A>
+262 | | where
+263 | |     F: EngineFactory,
+264 | |     P: GameContextProvider + LiveGameProvider,
+265 | |     A: AnalysisUsedSink,
+    | |________________________- associated items in this implementation
+266 |   {
+267 |       pub(crate) fn new(engines: F, context_provider: P, analysis_used: A) -> Self {
+    |                     ^^^
+...
+279 |       pub(crate) async fn request(
+    |                           ^^^^^^^
+...
+287 |       async fn request_with_id(
+    |                ^^^^^^^^^^^^^^^
+...
+368 |       pub(crate) fn audit(&self) -> Vec<AuditEntry> {
+    |                     ^^^^^
+...
+372 |       pub(crate) fn cancel(
+    |                     ^^^^^^
+...
+389 |       async fn computer_move(
+    |                ^^^^^^^^^^^^^
+...
+475 |       async fn computer_draw_decision(
+    |                ^^^^^^^^^^^^^^^^^^^^^^
+
+error: function `draw_decision` is never used
+   --> crates/chess-app/src/gateway.rs:545:4
+    |
+545 | fn draw_decision(score_white: Score, computer_side: Side) -> DrawDecision {
+    |    ^^^^^^^^^^^^^
+
+error: function `position_for` is never used
+   --> crates/chess-app/src/gateway.rs:559:4
+    |
+559 | fn position_for(position: &SearchPosition) -> Result<Position, GatewayError> {
+    |    ^^^^^^^^^^^^
+
+error: function `validate_and_normalize` is never used
+   --> crates/chess-app/src/gateway.rs:579:4
+    |
+579 | fn validate_and_normalize(
+    |    ^^^^^^^^^^^^^^^^^^^^^^
+
+error: methods `tag` and `game_id` are never used
+   --> crates/chess-app/src/gateway.rs:626:8
+    |
+625 | impl EnginePurpose {
+    | ------------------ methods in this implementation
+626 |     fn tag(self) -> &'static str {
+    |        ^^^
+...
+639 |     fn game_id(self) -> Option<GameId> {
+    |        ^^^^^^^
+
+error: function `priority_for` is never used
+   --> crates/chess-app/src/gateway.rs:653:4
+    |
+653 | fn priority_for(purpose: EnginePurpose) -> AnalysisPriority {
+    |    ^^^^^^^^^^^^
+
+error: function `policy_action` is never used
+   --> crates/chess-app/src/gateway.rs:660:4
+    |
+660 | fn policy_action(purpose: EnginePurpose) -> Option<(GameId, Action)> {
+    |    ^^^^^^^^^^^^^
+
+error: function `analysis_action` is never used
+   --> crates/chess-app/src/gateway.rs:686:4
+    |
+686 | fn analysis_action(purpose: EnginePurpose) -> Option<Action> {
+    |    ^^^^^^^^^^^^^^^
+
+error: method `restore_and_open_store` is never used
+  --> crates/chess-app/src/recovery.rs:82:25
+   |
+42 | impl CoreRecovery {
+   | ----------------- method in this implementation
+...
+82 |     pub(crate) async fn restore_and_open_store(
+   |                         ^^^^^^^^^^^^^^^^^^^^^^
+
+error: variants `MarkAnalysisUsed` and `Shutdown` are never constructed
+  --> crates/chess-app/src/session.rs:76:5
+   |
+69 | enum Message {
+   |      ------- variants in this enum
+...
+76 |     MarkAnalysisUsed {
+   |     ^^^^^^^^^^^^^^^^
+...
+89 |     Shutdown {
+   |     ^^^^^^^^
+
+error: field `snapshot` is never read
+  --> crates/chess-app/src/session.rs:98:5
+   |
+95 | pub struct SessionHandle {
+   |            ------------- field in this struct
+...
+98 |     snapshot: watch::Receiver<Game>,
+   |     ^^^^^^^^
+   |
+   = note: `SessionHandle` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+error: methods `context`, `game_snapshot`, `shutdown`, and `mark_analysis_used` are never used
+   --> crates/chess-app/src/session.rs:112:8
+    |
+101 | impl SessionHandle {
+    | ------------------ methods in this implementation
+...
+112 |     fn context(&self) -> GameContext {
+    |        ^^^^^^^
+...
+116 |     fn game_snapshot(&self) -> Game {
+    |        ^^^^^^^^^^^^^
+...
+154 |     async fn shutdown(&self) -> Result<(), SessionError> {
+    |              ^^^^^^^^
+...
+160 |     pub(crate) async fn mark_analysis_used(
+    |                         ^^^^^^^^^^^^^^^^^^
+
+error: method `shutdown` is never used
+   --> crates/chess-app/src/session.rs:259:25
+    |
+188 | impl SessionRegistry {
+    | -------------------- method in this implementation
+...
+259 |     pub(crate) async fn shutdown(&self) -> Result<(), SessionError> {
+    |                         ^^^^^^^^
+
+error: function `stored_game_context` is never used
+   --> crates/chess-app/src/session.rs:390:10
+    |
+390 | async fn stored_game_context(store: &Store, game_id: GameId) -> Result<GameContext, StoreError> {
+    |          ^^^^^^^^^^^^^^^^^^^
+
+error: could not compile `chess-app` (lib) due to 35 previous errors
+warning: build failed, waiting for other jobs to finish...
+error[E0432]: unresolved import `chess_engine::FakeEngine`
+   --> crates/chess-app/src/session.rs:884:24
+    |
+884 |     use chess_engine::{FakeEngine, SearchLimits, SearchPosition, SearchRequest};
+    |                        ^^^^^^^^^^ no `FakeEngine` in the root
+    |
+note: found an item that was configured out
+   --> crates/chess-engine/src/lib.rs:31:40
+    |
+ 30 | #[cfg(any(test, feature = "test-support"))]
+    |          -------------------------------- the item is gated here
+ 31 | pub use fake::{FakeBehavior, FakeCall, FakeEngine, FakeReply};
+    |                                        ^^^^^^^^^^
+
+error[E0433]: cannot find `FakeEngine` in `chess_engine`
+   --> crates/chess-app/src/setup.rs:742:36
+    |
+742 |         let engine = chess_engine::FakeEngine::first_legal();
+    |                                    ^^^^^^^^^^ could not find `FakeEngine` in `chess_engine`
+    |
+note: found an item that was configured out
+   --> crates/chess-engine/src/lib.rs:31:40
+    |
+ 30 | #[cfg(any(test, feature = "test-support"))]
+    |          -------------------------------- the item is gated here
+ 31 | pub use fake::{FakeBehavior, FakeCall, FakeEngine, FakeReply};
+    |                                        ^^^^^^^^^^
+
+Some errors have detailed explanations: E0432, E0433.
+For more information about an error, try `rustc --explain E0432`.
+error: could not compile `chess-app` (lib test) due to 2 previous errors

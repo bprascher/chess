@@ -176,7 +176,8 @@ fn oracle(a: &Action, c: &GameContext) -> Result<(), R> {
                 Actor::Human => kind_of(c, *by) == H,
                 Actor::Engine => kind_of(c, *by) == C,
             };
-            if st == S::DrawOffered && offeree_ok && actor_ok {
+            // D-159, note (d4): c-c has no draw reply.
+            if !cc && st == S::DrawOffered && offeree_ok && actor_ok {
                 Ok(())
             } else {
                 Err(R::StateNotAllowed)
@@ -862,21 +863,40 @@ fn ut_dom_029_pd_2_respond_draw_by_the_wrong_side_or_actor_is_state_not_allowed(
     }
 }
 
+// UT-DOM-131 (D-159, SDD 3.11.5 note (d4)).
 #[test]
 fn cc_cannot_respond_to_draw_but_hh_and_hc_responses_remain_available() {
     let respond = |by, actor| Action::RespondDraw { by, actor };
 
-    let mut cc = ctx(
-        Mode::Strict,
-        Matchup::ComputerComputer,
-        S::DrawOffered,
-        Side::Black,
-    );
-    cc.pending_offer = Some(Side::White);
-    assert_eq!(
-        denied(respond(Side::Black, Actor::Engine), &cc),
-        Some(R::DrawNotAvailable)
-    );
+    for mode in [Mode::Training, Mode::Strict] {
+        for state in S::ALL {
+            for turn in [Side::White, Side::Black] {
+                for pending_offer in [None, Some(Side::White), Some(Side::Black)] {
+                    let mut cc = ctx(mode, Matchup::ComputerComputer, *state, turn);
+                    cc.pending_offer = pending_offer;
+                    // The global rows take precedence in finished games.
+                    let want = match state {
+                        S::Voided => R::Voided,
+                        S::Completed | S::Finalized | S::Aborted => R::GameOver,
+                        _ => R::StateNotAllowed,
+                    };
+                    for by in [Side::White, Side::Black] {
+                        for actor in [Actor::Human, Actor::Engine] {
+                            assert_eq!(
+                                denied(respond(by, actor), &cc),
+                                Some(want),
+                                "{by:?} {actor:?} {cc:?}"
+                            );
+                        }
+                    }
+                    assert!(
+                        !Policy::allowed_actions(&cc).contains(&ActionKind::RespondDraw),
+                        "{cc:?}"
+                    );
+                }
+            }
+        }
+    }
 
     let mut hc = ctx(
         Mode::Strict,

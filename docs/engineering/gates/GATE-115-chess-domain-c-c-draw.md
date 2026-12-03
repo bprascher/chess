@@ -57,3 +57,23 @@ All commands below ran after the implementation. The replay test was rerun after
 - **Options for Brian's G2 decision:** (A) approve the semantic correction as proposed, after defining the handling/preservation of old journals with an illicit c–c offer; (B) require a compatibility design that can read or quarantine such journals while refusing to create new invalid state, with at least two alternatives and rollback/migration impact; or (C) defer the behavior change and keep the issue open, accepting that the cross-component engine path can receive an allowed result for an impossible context. The SA recommends A or B; confidence Medium because the legacy-journal recovery contract was not inspected end-to-end in this review.
 - **Evidence inspected:** architecture §4.4 (`docs/architecture.md:742–754`); public policy implementation (`crates/chess-domain/src/policy.rs:332–344`); replay guard (`crates/chess-domain/src/game.rs:651–658`); tests (`crates/chess-domain/tests/policy.rs:866–897`, `crates/chess-domain/tests/game.rs:553–583`); interface card (`docs/design/SDD-chess-domain.md:349–362`); independent reviewer record in `bd show chess-a0r.3.12.29`. Independent reviewer reports focused tests/format checks passing; this SA desk review did not rerun them.
 - **Engineer:** No self-approval. No commit, merge, release, or closure is claimed.
+
+## Addendum (CR-54, 2026-12-02)
+
+Nothing above is rewritten. The process sequence disclosure and the System Architect's refusal of G1 stand.
+
+1. **Compatibility.** Under ASM-SCOPE-1 (requirements; expires at the first distributed build that can write a store) no existing journal must be kept readable. No legacy replay mode, migration, quarantine or recovery protocol is required.
+2. **Replay.** A c-c `Fact::DrawOffer` is rejected with the existing `ReplayError::WrongState { state }`. Replay keeps the valid prefix.
+3. **Policy (replaces the c-c `RespondDraw` result in "Change proposal" and "Q2").** c-c `RespondDraw` returns `state_not_allowed` in every unfinished state; `voided` and `game_over` still take precedence. Against `main`, only a supplied synthetic c-c `DrawOffered` context with an engine offeree changes, from allowed to `state_not_allowed`.
+4. **Defect found after this record's evidence.** The code at `b01458c` returned `draw_not_available` and failed `ut_dom_020_...` and `df_08_policy_check_...` (120 reachable cases). The evidence above and review `chess-a0r.3.12.29` ran filtered tests (finding `chess-a0r.3.12.32`).
+5. **Recovery limit.** U1 (DAT-7 and a replay-rejected record) is ruled **A** by Brian Prascher, 2026-12-02, relayed (`chess-a0r.3.120`): resume the moves before the record and keep the original file; DAT-7 governs although RULE-5 and NFR-2 promise acknowledged moves; if nothing before the record is readable, the game is offered for voiding. Until that is built, such a journal cannot be resumed.
+6. **Gate.** G2 at `chess-ama`: passed by Brian Prascher, 2026-12-02, relayed (`chess-a0r.3.125`), for the CR-54 reduced scope. Corrective acceptance is at `chess-26s` and is not passed. No approval is backdated.
+
+## Addendum 2 (corrective acceptance, 2026-12-03)
+
+Nothing above is rewritten. Recorded by the system architect from Brian Prascher's reply of 2026-12-03, relayed, verbatim in decision `chess-a0r.3.138`.
+
+1. **Acceptance.** "1. Yes, I accept the corrected work at gate chess-26s". This is the corrective acceptance that item 6 of the first addendum left open. The offline gate was still red.
+2. **No retroactive approval.** The original implementation, written before the G2 approval, is not retroactively approved. The sequence disclosure and the refusal of G1 stand.
+3. **Open work.** "2. Carry as open work": V54-03 and V54-05 are Not Run, not passed and not waived ([trace](../CR-54-DAT-verification-trace.md)).
+4. **Finding.** "3. Yes": `chess-a0r.3.96` is closed.

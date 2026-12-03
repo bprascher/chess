@@ -1,0 +1,858 @@
+//! CT-ST-016, extended by D-158 (CR-54; design delta section 10, items 5 to 8 and 7a, 7b):
+//! `create_fresh` interrupted at every boundary of the set-aside, by an injected error and by a
+//! process kill, with `chess.db` absent, empty and schemaless.
+//!
+//! At each interrupted state:
+//! - while something that marks the earlier store as lost is left, `Store::open` answers
+//!   `Missing`, writes nothing, and a retry completes;
+//! - once nothing is left, every earlier file is in a `missing-*` folder and the store opens;
+//! - a new store never carries the earlier identity;
+//! - every earlier file exists exactly once, byte for byte (at its place or in an archive);
+//! - once `store.id` has moved, restore is refused and changes nothing.
+//!
+//! This is process interruption only. It says nothing about power loss or other volumes.
+#![cfg(feature = "test-support")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "integration-test crate: clippy.toml allows these only inside #[test] functions, and the helpers here exist to abort a failing fixture"
+)]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use chess_domain::{Matchup, Mode};
+use chess_store::fault::FaultPlan;
+use chess_store::{
+    DataDir, GameImport, ImportPlan, Merge, PlayerImport, RestoreService, SetAside, Store,
+    StoreError, StoreId,
+};
+use common::world::{self, append, build_world};
+use common::{block_on, child, gid, human, new_game, open_in, options, pid, raw, try_open};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+const ENV_DIR: &str = "CHESS_STORE_SA_DIR";
+const ENV_PLAN: &str = "CHESS_STORE_SA_PLAN";
+const EIO: i32 = 5;
+const OLD_UUID: u128 = 0x0001_d158;
+const POINTS: [&str; 3] = [
+    "set_aside.after_reserve",
+    "set_aside.after_rename",
+    "set_aside.sync",
+];
+
+type Manifest = BTreeMap<String, Vec<u8>>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Db {
+    Absent,
+    Empty,
+    Schemaless,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Bak,
+    TmpBak,
+    PreImport,
+    PreRestore,
+    Restoring,
+    Backups,
+    Journal,
+}
+
+const KINDS: [Kind; 7] = [
+    Kind::Bak,
+    Kind::TmpBak,
+    Kind::PreImport,
+    Kind::PreRestore,
+    Kind::Restoring,
+    Kind::Backups,
+    Kind::Journal,
+];
+
+#[derive(Debug, Clone, Copy)]
+enum Fixture {
+    Made(&'static [Kind]),
+    /// A store on which a real restore ran, so that the `pre-restore` copies are the product's.
+    RealRestore,
+}
+
+fn fixtures() -> Vec<Fixture> {
+    let mut all: Vec<Fixture> = (0..KINDS.len())
+        .map(|i| Fixture::Made(&KINDS[i..=i]))
+        .collect();
+    all.push(Fixture::Made(&KINDS));
+    all.push(Fixture::RealRestore);
+    all
+}
+
+fn put(root: &Path, name: &str, body: &[u8]) {
+    let path = root.join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, body).unwrap();
+}
+
+fn set_database(root: &Path, db: Db) {
+    let path = root.join("chess.db");
+    match db {
+        Db::Absent => {}
+        Db::Empty => fs::write(path, []).unwrap(),
+        Db::Schemaless => {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE t (v TEXT); DROP TABLE t;")
+                .unwrap();
+        }
+    }
+}
+
+fn make(root: &Path, db: Db, kinds: &[Kind]) {
+    DataDir::new(root)
+        .write_store_id(&StoreId {
+            store_uuid: Uuid::from_u128(OLD_UUID),
+            created_at: 1,
+        })
+        .unwrap();
+    fs::create_dir_all(root.join("journal/done")).unwrap();
+    fs::create_dir_all(root.join("backups")).unwrap();
+    // pid 1 is always alive, so no open removes this scratch file (OP-W2-3).
+    put(root, ".store.id.tmp-1-2", b"id temp");
+    put(root, "chess.db.old", b"unnamed copy");
+    put(root, "chess.db.restoring-wal", b"stage wal");
+    // Beside a present database the sidecars are empty; a non-empty `-wal` beside a zero-length
+    // `chess.db` is the separate case OP-W2-2.
+    let sidecar: &[u8] = if db == Db::Absent { b"sidecar" } else { b"" };
+    for suffix in ["-wal", "-shm", "-journal"] {
+        put(root, &format!("chess.db{suffix}"), sidecar);
+    }
+    put(root, "config.toml", b"leave me");
+    put(root, "logs/app.log", b"leave me too");
+    for kind in kinds {
+        match kind {
+            Kind::Bak => {
+                put(root, "chess.db.bak", b"bak without v");
+                put(root, "chess.db.bak-v2", b"upgrade copy");
+            }
+            Kind::TmpBak => put(root, "chess.db.tmp-bak-v2", b"temp copy"),
+            Kind::PreImport => put(root, "chess.db.pre-import-x", b"pre-import"),
+            Kind::PreRestore => {
+                put(root, "chess.db.pre-restore-7", b"pre-restore");
+                put(root, "chess.db.pre-restore-7-wal", b"pre-restore wal");
+                put(root, "chess.db.pre-restore-7-shm", b"pre-restore shm");
+            }
+            Kind::Restoring => put(root, "chess.db.restoring", b"stage"),
+            Kind::Backups => put(root, "backups/backup.db", b"backup"),
+            Kind::Journal => {
+                put(root, "journal/live.jnl", b"live journal");
+                put(root, "journal/done/old.jnl", b"done journal");
+            }
+        }
+    }
+    set_database(root, db);
+}
+
+/// Builds a store, leaves committed frames in its WAL and restores it from a backup: the
+/// `chess.db.pre-restore-*` copies with `-wal` and `-shm` are written by the product.
+fn restored_world(root: &Path) {
+    let backup = build_world(root);
+    let conn = raw(root);
+    conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    conn.execute_batch("CREATE TABLE left_in_wal (v TEXT);")
+        .unwrap();
+    // Not closed: a close would checkpoint and remove the WAL.
+    std::mem::forget(conn);
+    let report = restore(root, &backup).unwrap();
+    let aside = report.aside.unwrap();
+    for suffix in ["", "-wal", "-shm"] {
+        let mut name = aside.clone().into_os_string();
+        name.push(suffix);
+        assert!(PathBuf::from(name).is_file(), "no pre-restore{suffix}");
+    }
+}
+
+fn remove_database(root: &Path) {
+    for name in ["chess.db", "chess.db-wal", "chess.db-shm"] {
+        match fs::remove_file(root.join(name)) {
+            Ok(()) => {}
+            Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::NotFound),
+        }
+    }
+}
+
+fn build(root: &Path, db: Db, fixture: Fixture) {
+    match fixture {
+        Fixture::Made(kinds) => make(root, db, kinds),
+        Fixture::RealRestore => {
+            restored_world(root);
+            remove_database(root);
+            set_database(root, db);
+        }
+    }
+}
+
+fn walk(root: &Path, dir: &Path, out: &mut Manifest) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            walk(root, &path, out);
+        } else {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            out.insert(rel, fs::read(&path).unwrap());
+        }
+    }
+}
+
+fn manifest(root: &Path) -> Manifest {
+    let mut out = Manifest::new();
+    walk(root, root, &mut out);
+    out
+}
+
+/// A file of the earlier store that the set-aside must move.
+fn in_moved_set(rel: &str) -> bool {
+    rel != "chess.db" && rel != "config.toml" && !rel.starts_with("logs/")
+}
+
+fn archived<'a>(now: &'a Manifest, rel: &str) -> Vec<&'a Vec<u8>> {
+    now.iter()
+        .filter(|(k, _)| {
+            k.split_once('/')
+                .is_some_and(|(top, rest)| top.starts_with("missing-") && rest == rel)
+        })
+        .map(|(_, v)| v)
+        .collect()
+}
+
+/// Every earlier file exists exactly once with its bytes, at its place or in one archive.
+fn assert_preserved(before: &Manifest, now: &Manifest, what: &str) {
+    for (rel, bytes) in before.iter().filter(|(rel, _)| in_moved_set(rel)) {
+        let mut found = archived(now, rel);
+        if now.get(rel) == Some(bytes) {
+            found.push(bytes);
+        }
+        assert_eq!(found, [bytes], "{what}: {rel}");
+    }
+    for rel in ["config.toml", "logs/app.log"] {
+        assert_eq!(now.get(rel), before.get(rel), "{what}: {rel}");
+    }
+}
+
+fn assert_all_archived(before: &Manifest, now: &Manifest, what: &str) {
+    for (rel, bytes) in before.iter().filter(|(rel, _)| in_moved_set(rel)) {
+        assert_eq!(archived(now, rel), [bytes], "{what}: {rel} not archived");
+    }
+}
+
+fn has_file_below(root: &Path, top: &str) -> bool {
+    manifest(root)
+        .keys()
+        .any(|k| k.starts_with(&format!("{top}/")))
+}
+
+fn is_provenance(name: &str) -> bool {
+    name.starts_with("chess.db.bak")
+        || name.starts_with("chess.db.tmp-bak-v")
+        || name.starts_with("chess.db.pre-import-")
+        || name.starts_with("chess.db.pre-restore-")
+        || name == "chess.db.restoring"
+}
+
+/// The test's own statement of "something still marks the earlier store as lost".
+fn marking_remains(root: &Path, db: Db) -> bool {
+    let names: Vec<String> = fs::read_dir(root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    let content = has_file_below(root, "journal") || has_file_below(root, "backups");
+    if db == Db::Absent {
+        content
+            || names
+                .iter()
+                .any(|n| n == "store.id" || n.starts_with("chess.db"))
+    } else {
+        content || names.iter().any(|n| is_provenance(n))
+    }
+}
+
+fn identity(root: &Path) -> Uuid {
+    DataDir::new(root)
+        .read_store_id()
+        .unwrap()
+        .unwrap()
+        .store_uuid
+}
+
+fn restore(root: &Path, backup: &Path) -> Result<chess_store::RestoreReport, StoreError> {
+    block_on(
+        RestoreService::new(DataDir::new(root))
+            .with_process("cli", "test")
+            .restore(backup.to_path_buf()),
+    )
+}
+
+fn create_fresh(root: &Path) -> Result<(chess_store::OpenedStore, SetAside), StoreError> {
+    block_on(Store::create_fresh(options(root)))
+}
+
+struct Backup {
+    _dir: TempDir,
+    path: PathBuf,
+}
+
+fn valid_backup() -> Backup {
+    let dir = TempDir::new().unwrap();
+    let path = build_world(dir.path());
+    Backup { _dir: dir, path }
+}
+
+/// Checks one interrupted state and takes it to a completed first launch.
+fn check_state(root: &Path, db: Db, before: &Manifest, backup: &Path, what: &str) {
+    let old_id = serde_json::from_slice::<StoreId>(&before["store.id"])
+        .unwrap()
+        .store_uuid;
+    let state = manifest(root);
+    assert_preserved(before, &state, what);
+    if db != Db::Absent {
+        assert_eq!(state.get("chess.db"), before.get("chess.db"), "{what}");
+    }
+    match state.get("store.id") {
+        Some(bytes) => assert_eq!(bytes, &before["store.id"], "{what}: new store.id"),
+        None => {
+            // Delta 10 item 7a: restore on a split state.
+            let refused = restore(root, backup);
+            assert_eq!(manifest(root), state, "{what}: restore changed files");
+            assert!(
+                matches!(refused, Err(StoreError::Corrupt)),
+                "{what}: {refused:?}"
+            );
+        }
+    }
+    if marking_remains(root, db) {
+        let opened = try_open(root);
+        assert!(
+            matches!(opened, Err(StoreError::Missing)),
+            "{what}: open gave {:?}",
+            opened.map(|o| o.report.first_launch)
+        );
+        assert_eq!(
+            manifest(root),
+            state,
+            "{what}: a refused open changed files"
+        );
+        let (opened, aside) = create_fresh(root).unwrap_or_else(|e| panic!("{what}: retry {e:?}"));
+        assert!(opened.report.first_launch, "{what}");
+        assert_order(&aside, what);
+    } else {
+        assert_all_archived(before, &state, what);
+        let opened = try_open(root).unwrap_or_else(|e| panic!("{what}: open {e:?}"));
+        assert!(opened.report.first_launch, "{what}");
+    }
+    assert_ne!(identity(root), old_id, "{what}: the earlier identity");
+    assert_all_archived(before, &manifest(root), what);
+}
+
+/// Delta 10 item 6: `store.id` first, then everything that is no provenance trace, then the
+/// provenance traces. A `journal` or `backups` folder counts as a trace when it has content.
+fn assert_order(aside: &SetAside, what: &str) {
+    let ranks: Vec<u8> = aside
+        .moved
+        .iter()
+        .map(|source| {
+            let name = source.file_name().unwrap().to_str().unwrap();
+            let dest = aside.dir.join(name);
+            let provenance = is_provenance(name)
+                || ((name == "journal" || name == "backups") && {
+                    let mut files = Manifest::new();
+                    walk(&dest, &dest, &mut files);
+                    !files.is_empty()
+                });
+            if name == "store.id" {
+                0
+            } else if provenance {
+                2
+            } else {
+                1
+            }
+        })
+        .collect();
+    assert!(ranks.is_sorted(), "{what}: {:?}", aside.moved);
+    assert!(ranks.iter().filter(|r| **r == 0).count() <= 1, "{what}");
+}
+
+/// The number of times an uninterrupted set-aside of this fixture reaches each failpoint.
+fn boundaries(db: Db, fixture: Fixture) -> Vec<(&'static str, u32)> {
+    let dir = TempDir::new().unwrap();
+    build(dir.path(), db, fixture);
+    let before = manifest(dir.path());
+    let mut plan = FaultPlan::new();
+    for name in POINTS {
+        plan = plan.delay(name, Duration::ZERO);
+    }
+    let guard = plan.install(dir.path()).unwrap();
+    let (opened, aside) = create_fresh(dir.path()).unwrap();
+    assert!(opened.report.first_launch);
+    assert_eq!(aside.moved[0], dir.path().join("store.id"));
+    assert_order(&aside, "uninterrupted");
+    assert_all_archived(&before, &manifest(dir.path()), "uninterrupted");
+    let renames = u32::try_from(aside.moved.len()).unwrap();
+    assert_eq!(guard.hits("set_aside.after_reserve"), 1);
+    assert_eq!(guard.hits("set_aside.after_rename"), renames);
+    // Reservation (1), after store.id, before the first trace and after the last rename (2 each).
+    assert_eq!(guard.hits("set_aside.sync"), 7);
+    POINTS
+        .iter()
+        .flat_map(|name| (0..guard.hits(name)).map(move |n| (*name, n)))
+        .collect()
+}
+
+fn inject(root: &Path, name: &str, skip: u32, what: &str) {
+    let guard = FaultPlan::new()
+        .errno(name, EIO)
+        .skip(skip)
+        .install(root)
+        .unwrap();
+    let result = create_fresh(root);
+    assert!(result.is_err(), "{what}: no error");
+    assert_eq!(guard.fired(name), 1, "{what}");
+}
+
+/// Delta 10 items 5, 7 and 8.
+#[test]
+fn ct_st_016_d158_an_error_at_every_boundary_leaves_a_safe_state() {
+    let backup = valid_backup();
+    let mut states = 0;
+    for db in [Db::Absent, Db::Empty, Db::Schemaless] {
+        for fixture in fixtures() {
+            for (name, n) in boundaries(db, fixture) {
+                let what = format!("{db:?} {fixture:?} error {name}@{n}");
+                let dir = TempDir::new().unwrap();
+                build(dir.path(), db, fixture);
+                let before = manifest(dir.path());
+                inject(dir.path(), name, n, &what);
+                check_state(dir.path(), db, &before, &backup.path, &what);
+                states += 1;
+            }
+        }
+    }
+    eprintln!("injected-error states checked: {states}");
+}
+
+#[test]
+fn child_create_fresh_for_kill() {
+    let Ok(dir) = std::env::var(ENV_DIR) else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let plan = FaultPlan::parse(&std::env::var(ENV_PLAN).unwrap()).unwrap();
+    let _guard = plan.install(&dir).unwrap();
+    let _ = create_fresh(&dir);
+    println!("CHILD SURVIVED");
+}
+
+fn kill_at(root: &Path, name: &str, skip: u32, what: &str) {
+    let spec = format!("{name}=kill@{skip}");
+    let mut spawned = child::spawn(
+        "child_create_fresh_for_kill",
+        &[(ENV_DIR, root.to_str().unwrap()), (ENV_PLAN, &spec)],
+    );
+    assert_eq!(
+        spawned.killed_at(Duration::from_secs(60)).as_deref(),
+        Some(name),
+        "{what}"
+    );
+    spawned.kill();
+}
+
+/// Delta 10 item 5, process kill.
+#[test]
+fn ct_st_016_d158_a_kill_at_every_boundary_leaves_a_safe_state() {
+    let backup = valid_backup();
+    let mut states = 0;
+    for db in [Db::Absent, Db::Empty] {
+        for fixture in fixtures() {
+            for (name, n) in boundaries(db, fixture) {
+                let what = format!("{db:?} {fixture:?} kill {name}@{n}");
+                let dir = TempDir::new().unwrap();
+                build(dir.path(), db, fixture);
+                let before = manifest(dir.path());
+                kill_at(dir.path(), name, n, &what);
+                check_state(dir.path(), db, &before, &backup.path, &what);
+                states += 1;
+            }
+        }
+    }
+    eprintln!("kill states checked: {states}");
+}
+
+/// V54-02: a retry that is itself interrupted still preserves everything and can be retried.
+#[test]
+fn ct_st_016_d158_an_interrupted_retry_can_be_retried() {
+    let backup = valid_backup();
+    for db in [Db::Absent, Db::Empty] {
+        let fixture = Fixture::Made(&KINDS);
+        // The first interruption is right after `store.id`; the retry has one rename less.
+        let renames = boundaries(db, fixture)
+            .iter()
+            .filter(|(name, _)| *name == "set_aside.after_rename")
+            .count();
+        for second in 0..u32::try_from(renames - 1).unwrap() {
+            let what = format!("{db:?} retry interrupted at rename {second}");
+            let dir = TempDir::new().unwrap();
+            build(dir.path(), db, fixture);
+            let before = manifest(dir.path());
+            inject(dir.path(), "set_aside.after_rename", 0, &what);
+            inject(dir.path(), "set_aside.after_rename", second, &what);
+            check_state(dir.path(), db, &before, &backup.path, &what);
+        }
+    }
+}
+
+/// Delta 10 item 7: each name that the earlier move list missed, alone.
+#[test]
+fn ct_st_016_d158_each_formerly_missed_name_is_moved() {
+    for name in ["chess.db.bak", "chess.db.restoring-shm", "chess.db.old"] {
+        for db in [Db::Absent, Db::Empty] {
+            let dir = TempDir::new().unwrap();
+            put(dir.path(), name, b"earlier data");
+            set_database(dir.path(), db);
+            let (opened, aside) = create_fresh(dir.path()).unwrap();
+            assert!(opened.report.first_launch, "{name} {db:?}");
+            assert_eq!(aside.moved, [dir.path().join(name)], "{name} {db:?}");
+            assert_eq!(fs::read(aside.dir.join(name)).unwrap(), b"earlier data");
+        }
+    }
+}
+
+/// Delta 10 item 7 (A4b): an empty database beside only the copies of a real restore is not a
+/// first launch.
+#[test]
+fn ct_st_016_d158_only_pre_restore_copies_refuse_the_open_and_are_set_aside() {
+    for db in [Db::Absent, Db::Empty] {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        restored_world(root);
+        for entry in fs::read_dir(root).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            if name.starts_with("chess.db.pre-restore-") {
+                continue;
+            }
+            if entry.path().is_dir() {
+                fs::remove_dir_all(entry.path()).unwrap();
+            } else {
+                fs::remove_file(entry.path()).unwrap();
+            }
+        }
+        set_database(root, db);
+        let before = manifest(root);
+        let copies = before.keys().filter(|k| k.contains("pre-restore")).count();
+        assert_eq!(copies, 3, "{before:?}");
+        assert!(matches!(try_open(root), Err(StoreError::Missing)), "{db:?}");
+        assert_eq!(manifest(root), before, "{db:?}");
+        let (opened, aside) = create_fresh(root).unwrap();
+        assert!(opened.report.first_launch);
+        assert_eq!(aside.moved.len(), 3);
+        assert_all_archived(&before, &manifest(root), "pre-restore only");
+    }
+}
+
+fn find_archived_backup(root: &Path) -> PathBuf {
+    for entry in fs::read_dir(root).unwrap() {
+        let dir = entry.unwrap().path();
+        let name = dir.file_name().unwrap().to_str().unwrap();
+        if name.starts_with("missing-")
+            && let Ok(files) = fs::read_dir(dir.join("backups"))
+            && let Some(file) = files.map(|f| f.unwrap().path()).next()
+        {
+            return file;
+        }
+    }
+    panic!("no archived backup");
+}
+
+/// Delta 10 item 7b: while the set-aside is split there is no store to import into; after the
+/// retry, rows of the archived backup import into the new store.
+#[test]
+fn ct_st_016_d158_import_from_the_archived_backup_works_after_the_retry() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    {
+        let store = open_in(root).store;
+        block_on(store.register_player(human(1, "Ann"))).unwrap();
+        block_on(store.register_player(human(2, "Bob"))).unwrap();
+        block_on(store.start_game(new_game(
+            50,
+            pid(1),
+            pid(2),
+            Matchup::HumanHuman,
+            Mode::Strict,
+        )))
+        .unwrap();
+        let writer = store.journal().unwrap().create(&gid(50)).unwrap();
+        let records = vec![
+            append(&writer, 10_000, world::start(50, 1, 2)),
+            append(&writer, 10_001, common::jb::mv(0)),
+            append(&writer, 10_002, world::end(9_000_000)),
+        ];
+        block_on(store.apply_records(gid(50), records)).unwrap();
+        writer.close_final().unwrap();
+        world::take_backup(root, "chess-00000000000000000001.db");
+        block_on(store.deregister_process()).unwrap();
+    }
+    remove_database(root);
+    inject(root, "set_aside.after_rename", 0, "import");
+    assert!(matches!(try_open(root), Err(StoreError::Missing)));
+    let (opened, _) = create_fresh(root).unwrap();
+
+    let archived_backup = find_archived_backup(root);
+    let archived_bytes = fs::read(&archived_backup).unwrap();
+    let scratch = TempDir::new().unwrap();
+    fs::copy(&archived_backup, scratch.path().join("chess.db")).unwrap();
+    let source = open_in(scratch.path()).store;
+    let snapshot = block_on(source.export_snapshot(Duration::from_secs(2))).unwrap();
+    let ratings = snapshot.ratings().unwrap();
+    let preferences = snapshot.preferences().unwrap();
+    let plan = ImportPlan {
+        players: snapshot
+            .players()
+            .unwrap()
+            .into_iter()
+            .map(|player| PlayerImport {
+                preferences_json: preferences
+                    .iter()
+                    .find(|p| p.player == player.id)
+                    .map(|p| p.json.clone()),
+                ratings: ratings
+                    .iter()
+                    .filter(|r| r.player == player.id)
+                    .cloned()
+                    .collect(),
+                player,
+                merge: Merge::Insert,
+            })
+            .collect(),
+        games: snapshot
+            .games()
+            .unwrap()
+            .into_iter()
+            .map(|game| GameImport {
+                moves: snapshot.moves(game.id).unwrap(),
+                evals: snapshot.evals(game.id).unwrap(),
+                tags: snapshot.tags(game.id).unwrap(),
+                variations: snapshot.variations(game.id).unwrap(),
+                game,
+                merge: Merge::Insert,
+            })
+            .collect(),
+    };
+    let outcome = block_on(opened.store.apply_import(plan)).unwrap();
+    assert_eq!((outcome.players_inserted, outcome.games_inserted), (2, 1));
+    assert_eq!(block_on(opened.store.game_moves(gid(50))).unwrap().len(), 1);
+    assert_eq!(fs::read(&archived_backup).unwrap(), archived_bytes);
+}
+
+// ---------------- reviewer probes (scratch only) ----------------
+
+/// A lost store with a real backup in backups/, real journal, chess.db absent or empty.
+fn lost_real(root: &Path, db: Db) -> PathBuf {
+    let backup = build_world(root);
+    remove_database(root);
+    set_database(root, db);
+    backup
+}
+
+fn import_from_archive(root: &Path, opened: chess_store::OpenedStore, what: &str) {
+    let archived_backup = find_archived_backup(root);
+    let archived_bytes = fs::read(&archived_backup).unwrap();
+    let scratch = TempDir::new().unwrap();
+    fs::copy(&archived_backup, scratch.path().join("chess.db")).unwrap();
+    let source = open_in(scratch.path()).store;
+    let snapshot = block_on(source.export_snapshot(Duration::from_secs(2))).unwrap();
+    let ratings = snapshot.ratings().unwrap();
+    let preferences = snapshot.preferences().unwrap();
+    let players: Vec<PlayerImport> = snapshot.players().unwrap().into_iter().map(|player| PlayerImport {
+        preferences_json: preferences.iter().find(|p| p.player == player.id).map(|p| p.json.clone()),
+        ratings: ratings.iter().filter(|r| r.player == player.id).cloned().collect(),
+        player, merge: Merge::Insert,
+    }).collect();
+    let games: Vec<GameImport> = snapshot.games().unwrap().into_iter().map(|game| GameImport {
+        moves: snapshot.moves(game.id).unwrap(), evals: snapshot.evals(game.id).unwrap(),
+        tags: snapshot.tags(game.id).unwrap(), variations: snapshot.variations(game.id).unwrap(),
+        game, merge: Merge::Insert,
+    }).collect();
+    let (np, ng) = (players.len(), games.len());
+    assert!(np > 0, "{what}: empty backup");
+    let outcome = block_on(opened.store.apply_import(ImportPlan { players, games }));
+    match outcome {
+        Ok(o) => assert_eq!((o.players_inserted as usize, o.games_inserted as usize), (np, ng), "{what}"),
+        Err(e) => panic!("{what}: import {e:?}"),
+    }
+    assert_eq!(fs::read(&archived_backup).unwrap(), archived_bytes, "{what}");
+}
+
+#[test]
+fn probe_real_store_every_boundary_restore_and_import() {
+    let mut n_states = 0;
+    for db in [Db::Absent, Db::Empty] {
+        let probe = TempDir::new().unwrap();
+        lost_real(probe.path(), db);
+        let mut plan = FaultPlan::new();
+        for name in POINTS { plan = plan.delay(name, Duration::ZERO); }
+        let guard = plan.install(probe.path()).unwrap();
+        create_fresh(probe.path()).unwrap();
+        let bounds: Vec<(&str, u32)> = POINTS.iter().flat_map(|p| (0..guard.hits(p)).map(move |n| (*p, n))).collect();
+        drop(guard);
+        for (name, n) in bounds {
+            let what = format!("{db:?} real {name}@{n}");
+            let dir = TempDir::new().unwrap();
+            let root = dir.path();
+            let backup_in = lost_real(root, db);
+            let outside = TempDir::new().unwrap();
+            let outside_backup = outside.path().join("b.db");
+            fs::copy(&backup_in, &outside_backup).unwrap();
+            let before = manifest(root);
+            inject(root, name, n, &what);
+            let state = manifest(root);
+            let id_present = state.contains_key("store.id");
+            // restore on a copy of the state
+            let copy = TempDir::new().unwrap();
+            for (rel, b) in &state { put(copy.path(), rel, b); }
+            let copy_before = manifest(copy.path());
+            let r = restore(copy.path(), &outside_backup);
+            let changed = manifest(copy.path()) != copy_before;
+            eprintln!("{what}: store.id_present={id_present} restore={} changed={changed}", match &r { Ok(_) => "OK".to_string(), Err(e) => format!("{e:?}") });
+            let opened = match try_open(root) {
+                Err(StoreError::Missing) => { create_fresh(root).unwrap_or_else(|e| panic!("{what}: retry {e:?}")).0 }
+                Ok(o) => o,
+                Err(e) => panic!("{what}: {e:?}"),
+            };
+            assert_preserved(&before, &manifest(root), &what);
+            import_from_archive(root, opened, &what);
+            n_states += 1;
+        }
+    }
+    eprintln!("real states: {n_states}");
+}
+
+#[test]
+fn probe_sync_barrier_positions() {
+    for db in [Db::Absent, Db::Empty] {
+        for k in 0..7u32 {
+            let dir = TempDir::new().unwrap();
+            let root = dir.path();
+            make(root, db, &KINDS);
+            inject(root, "set_aside.sync", k, "pos");
+            let names: Vec<String> = fs::read_dir(root).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            let id = names.iter().any(|n| n == "store.id");
+            let other = names.iter().any(|n| n == "chess.db.old");
+            let prov = names.iter().any(|n| n == "chess.db.bak");
+            let want = match k { 0 => (true, true, true), 1 | 2 => (false, true, true), 3 | 4 => (false, false, true), _ => (false, false, false) };
+            assert_eq!((id, other, prov), want, "{db:?} sync@{k}");
+        }
+    }
+}
+
+#[test]
+fn probe_volume_probe_failure_still_moves_everything() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    make(root, Db::Absent, &KINDS);
+    let guard = FaultPlan::new().errno("sync.probe", 45).install(root).unwrap();
+    let r = create_fresh(root);
+    let left: Vec<String> = fs::read_dir(root).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    eprintln!("probe result: {:?}; fired={}; root={left:?}", r.map(|_| ()), guard.fired("sync.probe"));
+}
+
+fn journal_variant(rel: &str, db: Db) {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    make(root, db, &[]);
+    put(root, rel, b"x");
+    let before = manifest(root);
+    let backup = valid_backup();
+    inject(root, "set_aside.after_rename", 0, rel);
+    check_state(root, db, &before, &backup.path, rel);
+    eprintln!("variant ok {rel} {db:?}");
+}
+
+#[test]
+fn probe_journal_and_backup_variants() {
+    for db in [Db::Absent, Db::Empty, Db::Schemaless] {
+        for rel in ["journal/damaged/a.1.jnl", "journal/unrestored/a.jnl", "journal/a.jnl.rebase", "backups/sub/x", "chess.db.pre-restore-1.2"] {
+            journal_variant(rel, db);
+        }
+    }
+}
+
+/// A schemaless database whose frames are only in a WAL, beside a provenance trace.
+#[test]
+fn probe_schemaless_database_with_live_wal_frames() {
+    let src = TempDir::new().unwrap();
+    let conn = rusqlite::Connection::open(src.path().join("chess.db")).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    conn.execute_batch("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('SECRET'); DROP TABLE t;").unwrap();
+    let db = fs::read(src.path().join("chess.db")).unwrap();
+    let wal = fs::read(src.path().join("chess.db-wal")).unwrap();
+    for at in [None, Some(0u32), Some(1)] {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        make(root, Db::Absent, &[Kind::Bak]);
+        for s in ["-wal", "-shm", "-journal"] { fs::remove_file(root.join(format!("chess.db{s}"))).unwrap(); }
+        fs::write(root.join("chess.db"), &db).unwrap();
+        fs::write(root.join("chess.db-wal"), &wal).unwrap();
+        let before = manifest(root);
+        if let Some(n) = at {
+            inject(root, "set_aside.after_rename", n, "wal");
+            let st = manifest(root);
+            let o = try_open(root);
+            assert!(matches!(o, Err(StoreError::Missing)), "{:?}", o.map(|_| ()));
+            let now = manifest(root);
+            let diff: Vec<&String> = st.keys().chain(now.keys()).filter(|k| st.get(*k) != now.get(*k)).collect();
+            eprintln!("wal@{n}: refused open changed {diff:?}");
+        }
+        let r = create_fresh(root);
+        match r {
+            Ok((_, aside)) => {
+                let now = manifest(root);
+                eprintln!("wal at={at:?}: ok moved={} wal kept={}", aside.moved.len(), now.iter().any(|(k,v)| k.starts_with("missing-") && k.ends_with("chess.db-wal") && *v == wal));
+                let _ = before;
+            }
+            Err(e) => eprintln!("wal at={at:?}: {e:?}"),
+        }
+    }
+}
+
+#[test]
+fn probe_zero_length_db_with_nonempty_journal_and_provenance() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    make(root, Db::Empty, &[Kind::Bak]);
+    fs::write(root.join("chess.db-journal"), b"left over journal bytes").unwrap();
+    let before = manifest(root);
+    assert!(matches!(try_open(root), Err(StoreError::Missing)));
+    let r = create_fresh(root).map(|_| ());
+    eprintln!("empty db + junk journal: create_fresh {r:?}");
+    assert_preserved(&before, &manifest(root), "junk journal");
+}
+
+#[test]
+fn probe_backups_regular_file() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::write(root.join("backups"), b"x").unwrap();
+    fs::write(root.join("store.id"), b"x").unwrap();
+    eprintln!("backups is a file: open={:?} create_fresh={:?}", try_open(root).map(|_| ()), create_fresh(root).map(|_| ()));
+}

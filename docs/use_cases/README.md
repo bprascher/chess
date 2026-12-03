@@ -254,6 +254,7 @@ A requirement is "covered" when at least one use case cites it, either as behavi
 | DAT-5 | UC-2, UC-26 |
 | DAT-6 | UC-2, UC-26 |
 | DAT-7 | UC-3, UC-9 |
+| DAT-8 | UC-26 |
 | ELO-1 | UC-3, UC-6, UC-7, UC-10, UC-16, UC-19, UC-20 |
 | ELO-2 | UC-5, UC-6, UC-7, UC-8, UC-10, UC-14, UC-20, UC-23 |
 | UI-1 | UC-3, UC-5, UC-6, UC-8, UC-20, UC-21 |
@@ -362,3 +363,4 @@ All 22 issues of v0.1 are **closed** as of v0.2 (2026-10-28). The user delegated
 | 0.2 | 2026-10-28 | Issues UG-1 to UG-22 resolved by the systems engineer under the user's delegation (requirements Amendment 2, CR-4); assumptions A-4 and A-5 closed, A-1 and A-2 confirmed. UC-29 (build and release, enabling system) added. Use cases UC-1 to UC-12, UC-15 to UC-20, UC-22 to UC-27 updated. Trace tables, coverage (section 7), diagram (section 5) and sections 8 and 9 regenerated. Handoff to the architect written. |
 | 0.3 | 2026-10-28 | Consistency pass (requirements Amendment 3, CR-5). Baseline references of the README and all 29 use cases updated (architecture amendment 3, functional_decomp v0.3). F-6.15 added to UC-2 and UC-26 (summary table, section 7.2). Stale statements removed (architecture and functional decomposition "not edited", counts 103 to 104). Diagram and coverage tables unchanged and re-checked by script. |
 | 1.0 | 2026-10-28 | Baselined: the user approved the README and UC-1 to UC-29. Content unchanged from 0.3; status, approver and references to functional_decomp updated to v1.0. |
+| 1.0, CR-54 note | 2026-12-02 | Requirements CR-54 (B16): DAT-8 mapped to UC-26. Flows unchanged. Counts and generated checks not re-run. Not independently verified. |

@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rusqlite::{Connection, OpenFlags};
 
 use super::{OpenedStore, Store, StoreOptions};
-use crate::datadir::{DataDir, sqlite_path, sync_dir};
+use crate::datadir::{DataDir, is_database_name, sqlite_path};
 use crate::error::{StoreError, map_io};
+use crate::fault;
 
 /// The unique set-aside location and the root entries renamed into it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,22 +43,77 @@ fn prepare_fresh(data: &DataDir) -> Result<SetAside, StoreError> {
     // keep writing through its open descriptor after the journal directory is renamed.
     let _journal_locks = lock_journals(data.root())?;
     let candidates = candidates(data.root())?;
+    // D-158: every candidate is classified before the first rename, so a classification error
+    // moves nothing.
+    let order = SetAsideOrder::classify(data, candidates)?;
     let stamp = crate::rowio::utc_stamp(super::system_wall_ms());
     let date = format!("{}-{}-{}", &stamp[0..4], &stamp[4..6], &stamp[6..8]);
-    let target = reserve_destination(data.root(), &date)?;
+    let root = data.root();
+    let target = reserve_destination(root, &date)?;
+    fault::check("set_aside.after_reserve", &target).map_err(|e| map_io(&e))?;
+    sync(root)?;
     let mut moved = Vec::new();
-    // store.id is last so any interrupted operation leaves remaining provenance visible.
-    let mut ordered = candidates;
-    ordered.sort_by_key(|p| (p.file_name().is_some_and(|n| n == "store.id"), p.clone()));
-    for source in ordered {
+    // `store.id` first: once it is gone no partial state can open with the earlier identity.
+    move_into(&target, order.store_id, &mut moved)?;
+    sync(&target)?;
+    sync(root)?;
+    move_into(&target, order.others, &mut moved)?;
+    // This barrier keeps the entries above from reaching the disk after a provenance trace.
+    sync(&target)?;
+    sync(root)?;
+    // Provenance traces last: while one remains, `Store::open` answers `Missing`.
+    move_into(&target, order.provenance, &mut moved)?;
+    sync(&target)?;
+    sync(root)?;
+    Ok(SetAside { dir: target, moved })
+}
+
+/// The three groups of D-158, in the order they are moved; each group is in path order.
+struct SetAsideOrder {
+    store_id: Vec<PathBuf>,
+    others: Vec<PathBuf>,
+    provenance: Vec<PathBuf>,
+}
+
+impl SetAsideOrder {
+    fn classify(data: &DataDir, mut candidates: Vec<PathBuf>) -> Result<Self, StoreError> {
+        candidates.sort();
+        let mut order = SetAsideOrder {
+            store_id: Vec::new(),
+            others: Vec::new(),
+            provenance: Vec::new(),
+        };
+        for path in candidates {
+            let name = path.file_name().ok_or(StoreError::Internal)?;
+            if name == "store.id" {
+                order.store_id.push(path);
+            } else if data.is_provenance_trace(&name.to_string_lossy())? {
+                order.provenance.push(path);
+            } else {
+                order.others.push(path);
+            }
+        }
+        Ok(order)
+    }
+}
+
+fn move_into(
+    target: &Path,
+    sources: Vec<PathBuf>,
+    moved: &mut Vec<PathBuf>,
+) -> Result<(), StoreError> {
+    for source in sources {
         let name = source.file_name().ok_or(StoreError::Internal)?;
         let dest = target.join(name);
         fs::rename(&source, &dest).map_err(|e| map_io(&e))?;
+        fault::check("set_aside.after_rename", &dest).map_err(|e| map_io(&e))?;
         moved.push(source);
     }
-    sync_dir(data.root()).map_err(|e| map_io(&e))?;
-    sync_dir(&target).map_err(|e| map_io(&e))?;
-    Ok(SetAside { dir: target, moved })
+    Ok(())
+}
+
+fn sync(dir: &Path) -> Result<(), StoreError> {
+    fault::sync_dir_named("set_aside.sync", dir).map_err(|e| map_io(&e))
 }
 
 fn check_database(path: &Path) -> Result<(), StoreError> {
@@ -216,15 +272,8 @@ fn candidates(root: &Path) -> Result<Vec<PathBuf>, StoreError> {
         let entry = entry.map_err(|e| map_io(&e))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(".store.id.tmp-")
-            || name == "chess.db-wal"
-            || name == "chess.db-shm"
-            || name == "chess.db-journal"
-            || name == "chess.db.restoring"
-            || name.starts_with("chess.db.bak-v")
-            || name.starts_with("chess.db.tmp-bak-v")
-            || name.starts_with("chess.db.pre-import-")
-        {
+        // D-158: every database name except `chess.db` itself, which stays.
+        if name.starts_with(".store.id.tmp-") || (is_database_name(&name) && name != "chess.db") {
             found.push(entry.path());
         }
     }

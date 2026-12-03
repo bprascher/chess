@@ -1,5 +1,163 @@
 # Release Notes
 
+## CR-54 corrective acceptance and restore wording amendment (B16): 2026-12-03
+
+Record keeping and a text amendment by the system architect (G0 record, bead chess-a0r.3.135). Brian Prascher's reply of 2026-12-03 is relayed; it is verbatim in decision chess-a0r.3.138. Where the entries below say finding chess-a0r.3.96 is open, acceptance is not given or nothing may be merged, this entry supersedes them.
+
+### Decisions
+- **Acceptance:** "1. Yes, I accept the corrected work at gate chess-26s". The original GATE-115 implementation is not retroactively approved.
+- **Open work:** "2. Carry as open work": V54-03 and V54-05 stay Not Run. They are not passed or waived. The V54-06 App message is also Not Run.
+- **Finding:** "3. Yes": chess-a0r.3.96 is closed.
+- **Wording:** "4. Yes, amend them" (restore after an interrupted "start fresh").
+- **Merge:** item 7, "Yes, and merge and push": commit the work since b01458c to `wip/phase3-checkpoint-2026-12-02`, merge to `main` and push.
+
+### Changed
+- **Restore claim narrowed** by dated amendment: restore is refused after an interruption that comes after `store.id` has moved. Before that nothing has been moved, and restore was observed to succeed (4 of 22 probed states, injected error, `chess.db` absent or empty; limits in architecture section 11.4.24). Nothing is claimed about power loss or concurrency. Amended: architecture (header, D-158 row, sections 11.2, 11.3, 11.4.24), store SDD note 36, app SDD section 11.6, requirements Decision Log. Earlier text is kept. No code change.
+- **Records:** GATE-115 addendum 2, CR-54 verification trace version 0.4, README status.
+
+### State of the work being merged
+- The offline gate is **red**: `chess-app` does not compile with warnings denied (chess-a0r.3.12.11), `chess-store` tests fail (chess-a0r.3.84, .3.129, .3.130) and Clippy reports an error (chess-a0r.3.131). Test counts are those of the entry below; nothing was run again for this entry.
+- The `chess-app` Phase 3 code on the branch is partial and is **not accepted** as a whole. Phase 3 is not complete and gate G-4 is not reached.
+- The amendment text is not independently reviewed. This entry was written before the commit and merge.
+
+## CR-54 verification status and document review follow-up (B16): 2026-12-03
+
+Record keeping by the systems engineer (G0, bead chess-a0r.3.114.7). No requirement statement, pass criterion or ID changed. This entry passes no gate, closes no finding and accepts no risk.
+
+### Changed
+- **Architecture (edits for document review findings F-03 to F-05, not recorded before):** a DAT-8 allocation row in section 10.1 (F-03), a D-159 door row in section 11.3 (F-04) and a dated pointer in 11.4.22 saying D-158 amends the D-137 provenance traces (F-05; the DAT-8 "Terms" text in the requirements is unchanged). The systems engineer confirmed the three edits are present but did not make them.
+- **Review finding F-06 stays open:** DAT-7 ruling A is not built, a tracker search found no implementation task, and app SDD UT-APP-30 / D-79 is not reconciled.
+- **Trace:** `docs/engineering/CR-54-DAT-verification-trace.md` version 0.3 records results; not independently reviewed.
+- **Requirements:** a dated status note under the DAT-8 verification line, one Decision Log row and one change-history row.
+- **README:** CR-54 code review and offline gate status.
+
+### Verification
+- DAT-8: V54-01, V54-02 and V54-06 (Store clauses) pass; V54-04 passes with one recorded exception (chess-a0r.3.132); V54-03 and the V54-06 App message are not run. DAT-7 ruling A (V54-05) is not run.
+- Independent code review (chess-a0r.3.114.6): APPROVE with four minor findings (chess-a0r.3.132 to .135).
+- Process interruption only; nothing is claimed about power loss, other volumes or concurrent recovery.
+- The offline gate stays red (see README). Critical finding chess-a0r.3.96 stays open. Nothing is committed or pushed.
+
+## CR-54 architecture, SDD and GATE-115 record edits (B16): 2026-12-02
+
+Applied by the system architect (bead chess-a0r.3.114.2) after G2 at chess-ama and the CR-48 item 9 G2 line (relayed, chess-a0r.3.125). This entry was written by the systems engineer from the architect's tracker record and the document review (`.pm/CR-54-document-review.md`, finding F-01).
+
+### Changed
+- **Architecture:** D-158 (interrupted set-aside: move order, syncs, moved set, `chess.db.pre-restore-*` as a sign of a lost store), D-159 (computer-computer draw reply and replay rejection), Addendum P (11.4.24) and the CR-48 wording (a missing thinking time is read back as zero).
+- **SDDs:** domain SDD 1.0.3; store SDD note 36 and supersessions; app SDD 11.6, 11.8 and CR-51 banners.
+- **GATE-115 record:** addendum with ruling A on replay rejection and the G2 record; history kept.
+
+### Not done, not verified
+- The design described here is not built or verified by this entry. Code and tests are separate tasks; they are not committed and their review is pending.
+- Architect-reported: `git diff --check` clean and Mermaid parse of the architecture and store SDD passed.
+- Document review verdict: pass with conditions. It passes no gate and does not close chess-a0r.3.96. Review findings F-03 to F-06 are not addressed by this entry. (*Update 2026-12-03:* F-03 to F-05 edits are recorded in the entry above; F-06 stays open.)
+- Nothing is committed or pushed.
+
+## CR-54 DAT-8 applied; G2 records for CR-54, CR-48 and CR-53 (B16): 2026-12-02
+
+Applied by the systems engineer (bead chess-a0r.3.114.1). Brian Prascher's words are **relayed** through the coordinating session (decisions chess-a0r.3.125 and .126). This entry supersedes the "Not applied" DAT-8 and "no G2 gate" statements in the next entry.
+
+### Changed
+- **DAT-8** restated under the same ID, with new-identity and preservation clauses; the marker scope, L1 and D1 are withdrawn and kept as history. Replacement line: "I replace my earlier choice that an interrupted "start fresh" stays unopenable until resumed: yes".
+- **Trace:** DAT-8 row and provisional cases V54-01 to V54-04 and V54-06 added to `docs/engineering/CR-54-DAT-verification-trace.md`; the CR-49 trace is marked superseded. DAT-8 added to `docs/functional_decomp.md`, the use-case requirement map and UC-26.
+- **Decision Log:** two rows (CR-54 DAT-8 and G2 lines; CR-53 G2), including the supersessions and the current state of risk records chess-a0r.22.11 to .22.15. README status updated.
+
+### Decisions
+- **CR-54 G2 (chess-ama), items 5 to 7:** "I pass G2 at chess-ama for items 5, 6 and 7: yes".
+- **CR-48 G2, item 9:** "I pass G2 for the CR-48 architecture wording, item 9: yes". Process finding i82.6 closure authorized.
+- **CR-53 G2 (chess-53c):** "Retry design above: yes"; "Retry applies to: analysis-mark save only"; "I pass G2 for the CR-53 contract, items 12 to 15, with the retry design above (build on a branch and measure; no merge yet): yes". Two architect confirmations are still owed; the timing numbers are untested.
+- Gates chess-45r and chess-kn0 are closed as superseded, not passed.
+
+### Not done, not verified
+- Nothing was built or run for this entry. V54-01 to V54-06 are recorded as planned, not run.
+- The edits have not been independently verified (chess-a0r.3.114.3); chess-a0r.3.114.1 stays open for review.
+- Critical finding chess-a0r.3.96 stays open; corrective acceptance (chess-26s) is not given. Nothing is committed or pushed.
+- Architecture, SDD and GATE-115 record edits are covered by the entry above. Code edits belong to other tasks.
+
+## CR-54 requirement amendment, part applied (local baseline B16): 2026-12-02
+
+Applied by the systems engineer (bead chess-a0r.3.114.1). Brian Prascher's approval ("2. Approve", with the premise and ruling below) is **relayed** through the coordinating session (decisions chess-a0r.3.119 to .122). Where the entry below calls CR-54 a draft, this entry supersedes it.
+
+### Changed
+- **ASM-SCOPE-1** (register alias ASM-12) recorded in `docs/requirements.md` section 5: no build able to write user data has been distributed, and no existing store or journal must be kept readable. It expires at the first distributed build that can write a store.
+- **DAT-7:** the four CR-51 draft bullets are marked withdrawn, history kept. A bullet is added for ruling A on replay rejection ("3. A"): resume the moves before the rejected record and keep the original journal byte for byte. The DAT-7 statement is unchanged.
+- **Trace:** new `docs/engineering/CR-54-DAT-verification-trace.md` (V54-05, ASM-SCOPE-1); the CR-51 trace is marked superseded.
+- **Register and log:** TBC-12 added (meaning of "distributed", open); one change-history row and one Decision Log entry. No ID renumbered.
+
+### Not applied
+- **Every DAT-8 part:** the restatement, its trace rows, the function-map and use-case additions, the supersession of the CR-49 trace and the replacement of chess-a0r.3.81.8.3. They wait for Brian's replacement line (chess-a0r.3.124). DAT-8 still reads as under CR-49. chess-a0r.3.114.1 stays open.
+- **Design and code:** no G2 gate has been passed. Architecture, SDDs, the GATE-115 record and code were not edited by this work.
+
+### Verification
+Nothing was built or run for this amendment. V54-05 is planned, not run, and its implementation is not tasked. The applied edits have not been independently verified (chess-a0r.3.114.3). The red build and Critical finding chess-a0r.3.96 recorded below are not changed by this entry.
+
+## Phase 3 checkpoint: CR-42 to CR-54, baselines B8 to B15; build red: 2026-12-02
+
+Record keeping by the systems engineer (G0, bead chess-a0r.3.115), covering 2026-11-30 to 2026-12-02. Sources are the tracker beads, the `.pm/` records, `git` and the program manager's close-out plan (`.pm/PHASE3-closeout-plan-2026-12-02.md`). The systems engineer ran no build or test and received none of the decisions below directly. The tracker's actor field does not show who made a decision, because some agent records carry the actor "Brian Prascher" (plan section 6, finding P5). No requirement statement was changed by this entry.
+
+### State in brief
+- **Phase 3 is open.** Gate G-4 (chess-a0r.3.25) has not been reached.
+- **The offline gate is red** at checkpoint `b01458c`.
+- **CR-54 is a draft.** Only the option has been chosen. Nothing in it is approved.
+- **Critical finding chess-a0r.3.96 is open:** the GATE-115 code was written before the required G2 approval.
+
+### Checkpoint
+- Commit `b01458c` (2026-12-02) on branch `wip/phase3-checkpoint-2026-12-02` saves the uncommitted Phase 3 work. `git diff main..b01458c --stat`: 178 files, 26,192 insertions, 324 deletions (`main` at `a92c814`). Its message says the work is not reviewed or accepted as a whole.
+- It is not merged to `main`, and the plan records it as not pushed. It contains the unaccepted GATE-115 `chess-domain` change and must not be merged on the strength of the commit (plan section 6, P12; chess-a0r.3.96).
+
+### Build and test state
+All results here are the program manager's, as recorded in plan sections 0, 5 and 7, or in the commit message.
+- `chess-app` does not compile with warnings denied (35 dead-code errors; chess-a0r.3.12.11).
+- Two `chess-domain` tests fail: `ut_dom_020_ply_5_full_product_equals_the_table_oracle` and `df_08_...` (120 unexplained differences; the cause of all of them is not verified). Finding chess-a0r.3.12.32 (Major). The GATE-115 evidence and its review (chess-a0r.3.12.29) had run only filtered tests.
+- Four `chess-store` recovery tests fail and 15 pass (chess-a0r.3.84). The 8 `create_fresh` tests pass.
+- The full lower-crate run was stopped after about 25 minutes, so `chess-rules`, `chess-engine` and the rest of `chess-store` were not fully checked. Clippy was not run.
+
+### Change requests and baselines
+| CR | Subject | Recorded state | Beads |
+|---|---|---|---|
+| CR-42 | Untimed-clock wording, architecture 11.4.15 | Approved 2026-11-30, **B8**; done and reviewed (PASS) | chess-a0r.3.74, chess-xww, chess-bix |
+| CR-43 | Empty-database fresh start, `Store::create_fresh` | Approved 2026-12-01, **B9**; implementation task blocked; three findings open | chess-a0r.3.81, .3.81.3, .3.81.6 to .8 |
+| CR-44 | `AnalysisWorker` sequencing | Approved 2026-12-01, **B10**; its G2 gate is open | chess-a0r.3.95, chess-4wb, chess-a0r.27 |
+| CR-46 | Computer-computer draw correction with legacy journal recovery | Approved 2026-12-01, **B11**; GATE-115 G2 open | chess-a0r.21, .21.8, chess-ama |
+| CR-45 | Interrupted Store set-aside | Approved 2026-12-01, **B12**; G2 returned; G2 and G3 open | chess-a0r.22, .23, .28, chess-45r, chess-kn0 |
+| CR-47 | Keep `analysis_used` in `GameEnd` | Approved 2026-12-01, **B12**; G3 contract choice approved; finding open | chess-19w, chess-a0r.24, .29, chess-d22 |
+| CR-48 | `think_ms` canonical form (UT-APP-16) | Approved 2026-12-01, **B12**; G2 direction approved 2026-12-02 | chess-i82, chess-a0r.25, .3.109, chess-zhn |
+| CR-49 | Controlled DAT-8 and Store alignment for CR-45 | Approved, **B13**; independent reviews returned rework | chess-a0r.3.101, .3.104, chess-9fd |
+| CR-50 | GATE-115 feasibility and independent review | Approved, **B14**; both tasks closed; second review returned rework | chess-a0r.3.103, .3.105, chess-y84 |
+| CR-51 | GATE-115 first-run recovery ordering | Approved 2026-12-02 (design and review only), **B15**; first review returned rework; no second pass delivered | chess-a0r.3.106, .3.110, chess-bxr |
+| CR-52 | Recovery guard and lock lifetime for CR-45 | Approved 2026-12-02 (design and review only), **B15**; reviews returned rework; revision v0.2 not verified | chess-a0r.3.107, .3.111, chess-kqz |
+| CR-53 | `analysis_used` unknown-outcome timeout contract | Approved 2026-12-02 (design and review only), **B15**; no deadline or public error approved; design in progress | chess-a0r.3.108, .3.112, chess-273 |
+| CR-54 | Scope reduction for GATE-115 and CR-45 | **DRAFT. Not approved, not baselined.** | chess-a0r.3.113, .3.114, chess-cn6 |
+
+- B8 to B15 are local Beads baselines. None includes a Git commit, push or remote Beads sync. Records: `.pm/baseline-b8.jsonl` to `baseline-b15.jsonl`, and `.pm/B12-` to `B15-baseline-record-*.md`.
+- `.pm/CR-49-recovery-guard-decision-2026-12-02.md` is the decision package for what the tracker calls CR-52.
+- **Numbering:** the new Decision Log rows in `docs/requirements.md` are labelled "Tracker CR-42" to "Tracker CR-54". From CR-42 on, the tracker numbers continue after the Decision Log's last entry (CR-41), so no separate Decision Log number or Amendment 8 extension number was assigned. Below CR-42 the two series do collide: earlier program change requests CR-1 to CR-4 reuse numbers that the Decision Log uses for other entries. Nothing was renumbered.
+
+### Other decisions (as recorded in the tracker)
+- **GATE-113 (`chess-store` part C, G3) approved by Brian Prascher, 2026-11-30** (chess-a0r.3.69, gate chess-e80), after his Option A authorization (chess-a0r.3.68). The missing power-loss test was accepted as an open release risk (chess-a0r.3.70, chess-a0r.3.71).
+- **F-A04 to F-A08 Option A confirmed, 2026-11-30** (chess-a0r.3.36). This resolves the open record conflict in the 2026-11-30 entry below. The D-119 empty-database choice is chess-a0r.3.80.
+- **Process dispositions:** exception C1 accepted (chess-a0r.3.75); C5 close-record findings dispositioned (chess-a0r.3.76, .3.93, .3.94); the D4R-03 symlink fix accepted as a deliverable (chess-a0r.3.83, gate chess-t38).
+- **App A findings:** "fix" chosen for FIND-APP-A-001 and -002 (`.pm/PHASE3-HUMAN-DECISIONS-B8.md`); FIND-APP-A-REV-001 led to CR-47 (chess-a0r.3.12.10) and the UT-APP-16 finding to CR-48 (chess-a0r.3.12.23).
+- **GATE-115 is open (chess-ama).** Returned for reconciliation on 2026-12-01 (chess-a0r.21.9) and again for one design and review cycle on 2026-12-02 (chess-a0r.3.102). Brian chose to continue the CR-46 path for chess-a0r.3.96 (chess-a0r.26). Corrective acceptance gate chess-26s is open.
+- **CR-44:** Brian ruled gate chess-4wb not ready to pass while chess-a0r.3.96 is open (chess-a0r.27).
+- **CR-45:** scope choices L1, D1 and the v1.2 boundary (chess-a0r.22.7 to .9); power-loss, volume-coverage and root-lock evidence gaps accepted as risks (chess-a0r.22.10 to .13). Pre-marker misclassification risk chess-a0r.22.14 is open.
+- **Scope simplification, 2026-12-02, relayed:** "Go with option A" (chess-a0r.3.113), passed to the program manager by the coordinating session. It chooses an option only. It is not approval of the CR-54 text or of a B16 baseline, not a gate pass, and not acceptance of any finding or risk. The summary it answered did not mention the two failing `chess-domain` tests. Until CR-54 is approved, the decisions it would replace stand; the program manager has put the affected tasks on hold.
+
+### Built (in the checkpoint; not accepted as a whole)
+- **`chess-store` part C** (backup, restore, row import and export): task closed after rework and a fresh Reviewer re-check that passed (chess-a0r.3.8, .3.9). Test counts are in those beads; none were re-run for this entry.
+- **GATE-109 condition 3** (three failpoints) implementation condition closed (chess-a0r.3.60). This does not approve a release.
+- **`chess-store` `create_fresh`:** code present; the task is blocked and not accepted (chess-a0r.3.81.3).
+- **`chess-app` part A:** partly built, does not compile with warnings denied; GATE-114 (G1) is pending.
+- **GATE-115 `chess-domain` change:** present and unaccepted.
+
+### Open gates
+chess-cn6 (CR-54 approval and B16), chess-ama (GATE-115 G2), chess-26s (corrective acceptance), chess-45r (CR-45 G2), chess-kn0 (CR-45 G3), chess-4wb (`AnalysisWorker` G2), and G-4 (chess-a0r.3.25). The CR-54 draft would close chess-45r and chess-kn0 as superseded, not passed; that has not happened. GATE-114 awaits a System Architect desk review.
+
+### Not done, not verified
+- `chess-app` part B, the protocol types, the CLI and the server are not started (plan section 1).
+- Not verified by the systems engineer: every test result above, the contents of the checkpoint diff, the baseline snapshots, and the review verdicts.
+- Not run: power loss. The plan reports no result for a hosted CI run, Intel, the online `npm audit` path, sanitizers or cargo-mutants.
+- Earlier entries below remain history; where they say GATE-113 is pending or F-A04 to F-A08 are unresolved, this entry supersedes them.
+
 ## GATE-112 approved; D4 closed; B7 baseline recorded; part C in progress: 2026-11-30
 
 Records brought up to date by the systems engineer (G0 record keeping) after the project continued without the program manager. Sources are the tracker beads named below; the systems engineer re-ran nothing.

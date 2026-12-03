@@ -1,5 +1,7 @@
 # CR-51 DAT-7 first-open requirement and verification trace
 
+> **Superseded by CR-54 on 2026-12-02; history only.** DAT7-CR51-01 to -05, V51-01 to V51-08 and TBR-51-01 to -04 are withdrawn or moot; none passed. TBR-51-01 and TBR-51-02 are closed as moot, not as resolved. The IDs are not reused. The text below is unchanged. DAT-7 trace under CR-54: `CR-54-DAT-verification-trace.md`.
+
 **Artifact:** CR51-SE-RVTM-01 · **Version:** 0.1 · **Date:** 2026-12-02 · **Owner / stance:** Systems Engineer / Engineer  
 **Status:** B15 controlled amendment draft, TBR at GATE-115 G2. This is not a gate approval, risk acceptance, implementation authorization, or verification result. Approval of CR-51 Option A is recorded as `chess-a0r.3.110`; it authorizes this requirements/design/review work. The prior DAT-7 text remains verbatim in `docs/requirements.md` and `.pm/GATE-115-DAT7-recovery-contract-proposal-B11.md` §Authority. Existing DAT-7 obligations are not superseded.
 

@@ -330,16 +330,14 @@ impl Policy {
             Action::SelectClock => deny(not_allowed),
             Action::OfferDraw { by } => offer_draw(by, ctx),
             Action::RespondDraw { by, actor } => {
-                if cc {
-                    return deny(DeniedReason::DrawNotAvailable);
-                }
                 let offeree = ctx.pending_offer.map(Side::other) == Some(by);
                 let actor_ok = match actor {
                     Actor::Human => ctx.kind_of(by) == PlayerKind::Human,
                     Actor::Engine => ctx.kind_of(by) == PlayerKind::Computer,
                 };
+                // D-159, SDD 3.11.5 note (d4): c-c has no draw reply.
                 allow_if(
-                    state == GameState::DrawOffered && offeree && actor_ok,
+                    !cc && state == GameState::DrawOffered && offeree && actor_ok,
                     not_allowed,
                 )
             }

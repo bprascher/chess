@@ -258,8 +258,8 @@ impl DataDir {
     /// NF-2 (narrowed, FIND-B-06): true when the directory shows the state of a first launch that
     /// was cut off inside the switch to WAL, and nothing else: a non-empty rollback journal
     /// `chess.db-journal` and **no** provenance trace (`data_traces`: nothing in `journal/` or
-    /// `backups/`, no `chess.db.bak*`, `chess.db.tmp-bak-v*`, `chess.db.pre-import-*` or
-    /// `chess.db.restoring`) and no content in `chess.db-wal`. This is conditions B to F of the
+    /// `backups/`, no `chess.db.bak*`, `chess.db.tmp-bak-v*`, `chess.db.pre-import-*`,
+    /// `chess.db.pre-restore-*` or `chess.db.restoring`) and no content in `chess.db-wal`. This is conditions B to F of the
     /// rule; the database must also hold no players and no games (G, checked by the opener on a
     /// copy) before the journal is rolled back through a read-write connection.
     pub(crate) fn is_interrupted_first_creation(&self) -> Result<bool, StoreError> {
@@ -272,7 +272,8 @@ impl DataDir {
     /// **Provenance traces** (`provenance`): traces of an earlier store's data that a first
     /// creation can never produce, and that make an **empty** `chess.db` suspicious: content in
     /// `journal/` (including `done/`, `damaged/`, `unrestored/`), a non-empty `backups/`, a
-    /// `chess.db.bak*`, `chess.db.tmp-bak-v*`, `chess.db.pre-import-*` or `chess.db.restoring`.
+    /// `chess.db.bak*`, `chess.db.tmp-bak-v*`, `chess.db.pre-import-*`, `chess.db.pre-restore-*`
+    /// or `chess.db.restoring`.
     ///
     /// **SQLite sidecars** (`wal`, `hot_journal`: a `chess.db-wal` or `chess.db-journal` with
     /// content) are reported as facts and are **not** traces on their own: a creation cut off
@@ -289,11 +290,7 @@ impl DataDir {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             let has_content = |entry: &fs::DirEntry| content_of(entry.metadata().map(|m| m.len()));
-            if name.starts_with("chess.db.bak")
-                || name.starts_with("chess.db.tmp-bak-v")
-                || name.starts_with("chess.db.pre-import-")
-                || name == "chess.db.restoring"
-            {
+            if is_provenance_name(&name) {
                 traces.provenance = true;
             } else if name == "chess.db-wal" {
                 traces.wal = has_content(&entry);
@@ -307,6 +304,17 @@ impl DataDir {
         Ok(traces)
     }
 
+    /// Is the root entry `name` a provenance trace (D-137, D-158)? A provenance file by its
+    /// name, a `backups/` with entries or a `journal/` with content. The same tests as
+    /// `data_traces`; `create_fresh` uses it to order its renames.
+    pub(crate) fn is_provenance_trace(&self, name: &str) -> Result<bool, StoreError> {
+        match name {
+            "backups" => dir_has_entries(&self.backups_dir()),
+            "journal" => journal_has_content(&self.journal_dir()),
+            _ => Ok(is_provenance_name(name)),
+        }
+    }
+
     /// True when anything other than an empty layout of an earlier store is present: the
     /// signals of "StoreMissing" (Q51, architecture 7.1): `store.id`, any `chess.db*` file
     /// (WAL, backups), a non-empty `backups/` or a non-empty `journal/`.
@@ -317,12 +325,27 @@ impl DataDir {
         let entries = fs::read_dir(&self.root).map_err(|e| map_io(&e))?;
         for entry in entries {
             let entry = entry.map_err(|e| map_io(&e))?;
-            if entry.file_name().to_string_lossy().starts_with("chess.db") {
+            if is_database_name(&entry.file_name().to_string_lossy()) {
                 return Ok(true);
             }
         }
         Ok(dir_has_entries(&self.backups_dir())? || journal_has_content(&self.journal_dir())?)
     }
+}
+
+/// A root name that belongs to the database: `chess.db`, its sidecars and its copies.
+pub(crate) fn is_database_name(name: &str) -> bool {
+    name.starts_with("chess.db")
+}
+
+/// A database file name that only an earlier store's data produces (D-137; D-158 adds the
+/// `chess.db.pre-restore-*` copies that a restore keeps).
+fn is_provenance_name(name: &str) -> bool {
+    name.starts_with("chess.db.bak")
+        || name.starts_with("chess.db.tmp-bak-v")
+        || name.starts_with("chess.db.pre-import-")
+        || name.starts_with("chess.db.pre-restore-")
+        || name == "chess.db.restoring"
 }
 
 /// Does a file of this length (or of a length that could not be read) count as having content?
