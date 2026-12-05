@@ -628,6 +628,10 @@ fn cases() -> Vec<Case> {
 /// that is neither reached by a row nor listed here fails the campaign.
 const NOT_REACHED_BY_A_STORE_COMMAND: &[(&str, &str)] = &[
     (
+        "roster.before_commit",
+        "Store::insert_roster_if_none has no campaign row: players.rs ut_st_094",
+    ),
+    (
         "set_aside.after_reserve",
         "Store::create_fresh, which needs no open store: create_fresh_interrupt.rs",
     ),

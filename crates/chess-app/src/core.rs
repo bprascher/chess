@@ -396,6 +396,7 @@ async fn start_services<H: Host>(
 
 /// First launch: the 25 computer Players, with the pinned range, in one transaction. The test
 /// is "no computer Player stored", so a first launch that failed here is completed next time.
+/// The read only skips the work; the store repeats the test atomically with the insert.
 async fn ensure_roster<H: Host>(host: &H, store: &Store) -> Result<(), LifecycleError> {
     if !store.roster_indexes().await?.is_empty() {
         return Ok(());
@@ -406,7 +407,7 @@ async fn ensure_roster<H: Host>(host: &H, store: &Store) -> Result<(), Lifecycle
     )
     .default_roster()?;
     store
-        .insert_computers(roster.iter().map(NewComputer::from).collect())
+        .insert_roster_if_none(roster.iter().map(NewComputer::from).collect())
         .await?;
     Ok(())
 }

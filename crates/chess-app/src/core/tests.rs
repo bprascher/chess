@@ -178,6 +178,9 @@ struct TestHost {
     probe: Arc<Probe>,
     kind: &'static str,
     build: &'static str,
+    seed: u32,
+    /// CT-APP-39: both cores wait in `roster_seed()` until the other is there too.
+    roster_meet: Option<Arc<AtomicUsize>>,
 }
 
 fn options(data: &DataDir, probe: &Probe, kind: &str, build: &str) -> StoreOptions {
@@ -204,7 +207,15 @@ impl Host for TestHost {
     }
 
     fn roster_seed(&self) -> RosterSeed {
-        RosterSeed::new(42)
+        if let Some(arrived) = &self.roster_meet {
+            arrived.fetch_add(1, Ordering::SeqCst);
+            let started = std::time::Instant::now();
+            while arrived.load(Ordering::SeqCst) < 2 {
+                assert!(started.elapsed() < SOON, "the other core never arrived");
+                std::thread::yield_now();
+            }
+        }
+        RosterSeed::new(self.seed)
     }
 
     fn engine(&self) -> TestEngines {
@@ -231,6 +242,36 @@ fn host(directory: &TempDir, probe: &Arc<Probe>) -> TestHost {
         probe: Arc::clone(probe),
         kind: "cli",
         build: "test-build",
+        seed: 42,
+        roster_meet: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ct_app_39_two_cores_opening_a_new_directory_together_store_one_roster() {
+    let directory = TempDir::new().unwrap();
+    let meet = Arc::new(AtomicUsize::new(0));
+    let probes = [Probe::new(), Probe::new()];
+    let [first, second] = [(1, &probes[0]), (2, &probes[1])].map(|(seed, probe)| {
+        let mut host = host(&directory, probe);
+        host.seed = seed;
+        host.roster_meet = Some(Arc::clone(&meet));
+        tokio::spawn(Lifecycle::open(host))
+    });
+    let (first, second) = tokio::join!(first, second);
+    let cores = [first, second].map(|core| core.expect("task").expect("core opens"));
+    assert_eq!(meet.load(Ordering::SeqCst), 2, "both reached the insert");
+    for core in &cores {
+        assert_eq!(core.phase(), Phase::Ready);
+    }
+    let store = plain_store(&directory, &probes[0]).await;
+    assert_eq!(
+        store.roster_indexes().await.unwrap(),
+        (0..25).collect::<Vec<_>>()
+    );
+    drop(store);
+    for core in cores {
+        core.shutdown(SOON).await;
     }
 }
 

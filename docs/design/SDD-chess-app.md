@@ -1837,6 +1837,19 @@ A failed roster insert follows the rows above for its `StoreError`.
 |---|---|---|
 | UT-APP-54 (planned, Not Run) | Unit | After `shutdown`, and after a recovery whose following start failed, a command, a recovery command and a query each get `CoreClosed` |
 
+#### 11.10.2 `EngineFactory` conforms to the 2026-11-11 note (proposal 1b; 2026-12-05, `chess-a0r.3.181`, plan change B20; G1 text, architect desk review **pending**; not built)
+
+This supersedes "1b is not covered" above. No new design: the 2026-11-11 dated note under DD-APP-17 (decided by Brian Prascher) stands, and the code is to be made to match it. `EngineFactory` stays `dyn`-compatible with synchronous, plain methods and returns `AppEngine`. The engine version accessor (§11.9 C7, ruling 2) is not an `async fn` on the factory trait (as the code has it in `gateway.rs`): it becomes a crate-private async method on `AppEngine`, and the gateway calls it there. Fake test factories adapt. The change is needed before `Seams` or `Core::open` become public, not for `open_default`. Verification (Not Run): the crate builds with `Arc<dyn EngineFactory>`, and the existing engine version tests pass through `AppEngine`.
+
+*Desk check and G1 desk review, 2026-12-05* (system-architect, fresh Reviewer stance, author of none of the text; Brian Prascher asked for it, reply "A", `chess-a0r.3.181`; source reading only, nothing built or run).
+
+- **§11.10.1 and `CoreClosed`/UT-APP-54: accept.** The text answers FIND-CR59-02 to -07, and `CoreClosed` stays within Brian's option B words. This agrees with the follow-up check in `review-cr59-app-interface.md`, which already covered both.
+- **Correction (UT-APP-53 fault):** a `FaultPlan` is not passed through `store_options()`. It is installed for the test data directory with `FaultPlan::install`, and `roster.before_commit` must be added to the store's registered failpoint names, or `install` refuses it [OBS `fault.rs`]. This replaces that wording.
+- **§11.10.2: G1 confirmed; desk review passed with conditions.** It makes `chess-app` match the 2026-11-11 note (D-121): one crate, a crate-private trait today, no edge, §5.7 contract or stored format changed. Conditions for the build: (1) `computer_side` and `analysis` return `Result<AppEngine, EngineError>` and `type Handle` is removed; (2) `AppEngine` keeps the two approved variants and `chess-engine` is unchanged. The worker's own `TestEngine` double cannot be returned as an `AppEngine`, so its tests move to `FakeEngine` behaviours; whether `FakeEngine` can express all of them is [UNV]. If it cannot, stop and raise it: a third variant, a `chess-engine` change or a dropped test case is not approved here; (3) the `Fake` arm of the version accessor returns a fixed name (the gateway test double uses "FakeEngine"), so assertions on "TestEngine 1" may change to it, while the real-process version tests keep their expected name; (4) the engine-contract suite over both variants, required by the 2026-11-11 note, stays required.
+- **Not covered:** how a public `Core` shuts down engine processes through `Arc<dyn EngineFactory>` (`CoreEngine::shutdown_pool` is a separate async trait today) is to be settled before `Seams` or `Core::open` become public.
+
+This supersedes "desk review pending" and "not re-reviewed" in the headings above. Build and tests remain Not Run.
+
 ## 12 Risks, assumptions, not analyzed
 
 ### 12.1 Risks

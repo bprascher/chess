@@ -3,11 +3,14 @@
 //! The store re-checks no policy (`PlayerService` owns it) except the uniqueness backstops and
 //! the archive guard.
 
+use std::path::Path;
+
 use chess_domain::{Category, Personality, PlayerId, PlayerKind, RosterSeed, Track, WallMs};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 use crate::api::{ComputerProfile, NewComputer, NewPlayer, PlayerRecord};
 use crate::error::{Entity, StoreError};
+use crate::repo::lifecycle::fault_check;
 use crate::repo::{from_i64_i32, from_i64_u32, parse_text, parse_uuid, player_key, uuid_text};
 
 /// Rating rows written for a new Player carry no game and no K (it is not a game result):
@@ -180,6 +183,42 @@ pub(crate) fn insert_computers(
     now: i64,
 ) -> Result<Vec<PlayerRecord>, StoreError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let out = insert_computers_in_tx(&tx, batch, now)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// The first-launch roster (SDD 7.5): the check and the whole batch in one transaction.
+/// `false` (a computer Player exists) writes nothing.
+pub(crate) fn insert_roster_if_none(
+    conn: &mut Connection,
+    batch: &[NewComputer],
+    now: i64,
+    ctx: &Path,
+) -> Result<bool, StoreError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let present = tx
+        .query_row(
+            "SELECT 1 FROM player WHERE kind = 'computer' LIMIT 1",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if present {
+        return Ok(false); // the transaction rolls back on drop
+    }
+    insert_computers_in_tx(&tx, batch, now)?;
+    fault_check("roster.before_commit", ctx)?;
+    tx.commit()?;
+    Ok(true)
+}
+
+fn insert_computers_in_tx(
+    tx: &Connection,
+    batch: &[NewComputer],
+    now: i64,
+) -> Result<Vec<PlayerRecord>, StoreError> {
     let mut out = Vec::with_capacity(batch.len());
     for new in batch {
         let taken = tx
@@ -193,7 +232,7 @@ pub(crate) fn insert_computers(
         if taken {
             return Err(StoreError::RosterIndexTaken);
         }
-        if name_in_use(&tx, &new.name, None)? {
+        if name_in_use(tx, &new.name, None)? {
             return Err(StoreError::NameTaken);
         }
         tx.execute(
@@ -226,10 +265,9 @@ pub(crate) fn insert_computers(
                 p.error_multipv
             ],
         )?;
-        insert_rating_points(&tx, key, new.strict_elo, new.training_elo, now)?;
-        out.push(get_player(&tx, new.id)?);
+        insert_rating_points(tx, key, new.strict_elo, new.training_elo, now)?;
+        out.push(get_player(tx, new.id)?);
     }
-    tx.commit()?;
     Ok(out)
 }
 

@@ -257,6 +257,15 @@ impl Store {
             .await
     }
 
+    /// The first-launch roster: inserts the batch only if no computer Player exists, in one
+    /// transaction. `false` means one existed and nothing was written.
+    pub async fn insert_roster_if_none(&self, batch: Vec<NewComputer>) -> Result<bool, StoreError> {
+        let clock = Arc::clone(&self.inner.clock);
+        let ctx = self.inner.data_dir.db_path();
+        self.write(move |conn| player::insert_roster_if_none(conn, &batch, clock(), &ctx))
+            .await
+    }
+
     pub async fn rename_player(
         &self,
         id: PlayerId,

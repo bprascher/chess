@@ -153,6 +153,10 @@ pub const PART_C_FAILPOINTS: &[&str] = &[
     "set_aside.sync",
 ];
 
+/// The point before the commit of `insert_roster_if_none` (SDD 7.5, UT-APP-53).
+#[cfg(feature = "test-support")]
+pub const ROSTER_FAILPOINTS: &[&str] = &["roster.before_commit"];
+
 /// Every registered failpoint name.
 #[cfg(feature = "test-support")]
 pub fn all() -> impl Iterator<Item = &'static str> {
@@ -163,6 +167,7 @@ pub fn all() -> impl Iterator<Item = &'static str> {
         .chain(D1_FAILPOINTS)
         .chain(D5_FAILPOINTS)
         .chain(PART_C_FAILPOINTS)
+        .chain(ROSTER_FAILPOINTS)
         .copied()
 }
 
