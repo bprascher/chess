@@ -512,3 +512,80 @@ fn choice_register_twice_with_the_same_id_is_not_idempotent_pinned() {
     );
     assert!(matches!(same_name, StoreError::NameTaken), "{same_name:?}");
 }
+
+fn roster(first: u128, seed: u32) -> Vec<chess_store::NewComputer> {
+    (0..3_u8)
+        .map(|i| {
+            let n = first + u128::from(i);
+            computer(n, &format!("Bot {n}"), seed, u32::from(i), i + 1)
+        })
+        .collect()
+}
+
+#[test]
+fn ut_st_094_the_roster_is_inserted_only_when_no_computer_player_exists() {
+    let (_d, s) = store();
+    block_on(s.register_player(human(1, "Hana"))).unwrap();
+
+    let mut bad = roster(10, 1);
+    bad[2].name = bad[0].name.clone();
+    assert!(matches!(
+        block_on(s.insert_roster_if_none(bad)),
+        Err(StoreError::NameTaken)
+    ));
+    assert!(block_on(s.roster_indexes()).unwrap().is_empty());
+
+    assert!(block_on(s.insert_roster_if_none(roster(10, 1))).unwrap());
+    assert_eq!(block_on(s.roster_indexes()).unwrap(), [0, 1, 2]);
+
+    assert!(!block_on(s.insert_roster_if_none(roster(20, 2))).unwrap());
+    assert_eq!(block_on(s.roster_indexes()).unwrap(), [0, 1, 2]);
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn ut_st_094_a_failure_before_the_commit_leaves_no_computer_player() {
+    let (d, s) = store();
+    let guard = chess_store::fault::FaultPlan::new()
+        .errno("roster.before_commit", 5)
+        .install(d.path())
+        .unwrap();
+    assert!(block_on(s.insert_roster_if_none(roster(10, 1))).is_err());
+    assert_eq!(guard.fired("roster.before_commit"), 1);
+    drop(guard);
+    assert!(block_on(s.roster_indexes()).unwrap().is_empty());
+    assert!(block_on(s.insert_roster_if_none(roster(10, 1))).unwrap());
+}
+
+#[test]
+fn ct_st_094_two_handles_calling_together_store_exactly_one_batch() {
+    for _ in 0..100 {
+        let dir = TempDir::new().unwrap();
+        let handles = [open_in(dir.path()).store, open_in(dir.path()).store];
+        let barrier = std::sync::Barrier::new(2);
+        let won: Vec<bool> = std::thread::scope(|scope| {
+            let calls: Vec<_> = handles
+                .iter()
+                .zip([(10, 1), (20, 2)])
+                .map(|(s, (first, seed))| {
+                    let barrier = &barrier;
+                    scope.spawn(move || {
+                        let batch = roster(first, seed);
+                        barrier.wait();
+                        block_on(s.insert_roster_if_none(batch)).unwrap()
+                    })
+                })
+                .collect();
+            calls.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        assert_eq!(won.iter().filter(|w| **w).count(), 1);
+        let winner = if won[0] { 1 } else { 2 };
+        let stored = block_on(handles[0].list_players(Some(PlayerKind::Computer), true)).unwrap();
+        assert_eq!(stored.len(), 3);
+        assert!(
+            stored
+                .iter()
+                .all(|p| p.computer.as_ref().unwrap().roster_seed == RosterSeed::new(winner))
+        );
+    }
+}

@@ -19,6 +19,10 @@ By the system architect. Brian Prascher passed G2, verbatim: "Sorry, option A an
 
 - Q-CR59-1 answered (option B, Brian Prascher, G2, `chess-a0r.3.174`): new `CoreClosed` error for a closed core, also after `shutdown`; this supersedes "Q-CR59-1 is open" above. UT-APP-54 planned, Not Run.
 
+- `chess-a0r.3.181`: SDD-chess-app §11.10.2 records the `EngineFactory` conformance fix (proposal 1b, G1; desk review pending), superseding "1b not covered" below. FIND-CR59-01 is closed by Brian's confirmations on `.172` and `.175`.
+
+- 2026-12-05 desk check (system-architect, fresh Reviewer stance): §11.10.1 and `CoreClosed` accepted with one UT-APP-53 correction; §11.10.2 G1 desk review passed with conditions (SDD-chess-app, end of §11.10.2). Supersedes "desk review pending" above. Nothing built.
+
 ### Not done, not verified
 - Nothing is built, reviewed or vetted. UT-APP-52, UT-APP-53, CT-APP-39, UT-ST-094 and CT-ST-094 are planned, Not Run. Proposal item 1b (G1) is not covered. The `.3.14` split needs a program-manager plan change.
 
