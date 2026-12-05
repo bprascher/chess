@@ -12,6 +12,7 @@ use super::{OpenedStore, Store, StoreOptions};
 use crate::datadir::{DataDir, is_database_name, sqlite_path};
 use crate::error::{StoreError, map_io};
 use crate::fault;
+use crate::open::probe_durability;
 
 /// The unique set-aside location and the root entries renamed into it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +23,10 @@ pub struct SetAside {
 
 impl Store {
     /// Sets applicable traces aside and completes first launch. A readable empty/schemaless
-    /// database is retained; any schema-bearing or unreadable database is refused.
+    /// database is retained; any schema-bearing or unreadable database is refused. A
+    /// zero-length database beside a non-empty `-wal` is retained without SQLite reading it and
+    /// the `-wal` is set aside with the other traces; if the database may not be opened it is
+    /// refused (store SDD note 37).
     pub async fn create_fresh(
         options: StoreOptions,
     ) -> Result<(OpenedStore, SetAside), StoreError> {
@@ -38,6 +42,10 @@ impl Store {
 fn prepare_fresh(data: &DataDir) -> Result<SetAside, StoreError> {
     data.ensure_root()?;
     check_database(&data.db_path())?;
+    // SDD 3.9.1 note 14 item 2 (D-71, D-109): refuse an unsupported volume before anything is
+    // locked, reserved or moved. The probe leaves only what `Store::open`'s own probe leaves:
+    // its scratch file is created and removed again.
+    probe_durability(data)?;
     // Hold every existing journal lock until all names have moved. A momentary probe would
     // leave a window in which an active writer could acquire a lock after the probe and then
     // keep writing through its open descriptor after the journal directory is renamed.
@@ -123,11 +131,21 @@ fn check_database(path: &Path) -> Result<(), StoreError> {
         Ok(meta) if !meta.file_type().is_file() => return Err(StoreError::StoreExists),
         Ok(_) => {}
     }
-    // SQLite can delete a nonempty WAL beside a zero-length main file even on a read-only open.
-    // Refuse that state before opening SQLite so the WAL remains untouched.
-    let metadata = fs::metadata(path).map_err(|e| map_io(&e))?;
-    if metadata.len() == 0 && sidecar_nonempty(path, "-wal")? {
-        return Err(StoreError::StoreExists);
+    // SQLite can delete a nonempty WAL beside a zero-length main file even on a read-only open,
+    // so that state is accepted without SQLite and without copying anything. The main file holds no
+    // bytes, and the set-aside moves the `-wal` whole into the archive. The `-wal` is looked at
+    // first: SQLite writes the main file before it creates a WAL `[INF]`, so a length of 0 read
+    // afterwards is not a first launch caught half way.
+    if sidecar_nonempty(path, "-wal")? && fs::metadata(path).map_err(|e| map_io(&e))?.len() == 0 {
+        // First launch will have to open this file for reading and writing. If it may not,
+        // refuse as before ruling A, while nothing has moved. A plain open without create or
+        // truncate: nothing is read or written.
+        return fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map(drop)
+            .map_err(|_| StoreError::StoreExists);
     }
     // Probe a private copy. An ordinary read-only SQLite open reads committed WAL frames, but
     // opening the source database may alter the transient `-shm` lock/index bytes. A private

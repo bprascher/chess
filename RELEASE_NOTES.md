@@ -1,5 +1,163 @@
 # Release Notes
 
+## Design: chess-engine cancel note (chess-a0r.3.145): 2026-12-05
+
+- G0 additive dated note in SDD-chess-engine 3.10.9: scope of `stop()` on an analysis handle. The code fix passed a G1 desk review by the system-architect agent (docs/engineering/review-chess-engine-cancel.md).
+
+## Design: public `Core` API (CR-59): 2026-12-05
+
+*Dated note 2026-12-05 (FIND-CR59-09, -10):* Brian Prascher later confirmed the `.175` reading ("confirm my .3.175 answer as stated") and the `.172` reading (reply "A"), per comments on those beads; this supersedes "FIND-CR59-01 is with Brian" below. SDD-chess-app gained a §6 `CoreClosed` pointer (FIND-CR59-08) and a revision row for §11.10.1.
+
+By the system architect. Brian Prascher passed G2, verbatim: "Sorry, option A and I pass G2 to ask me to reopen after a recovery that can't finish starting (chess-a0r.3.172)" (`chess-a0r.3.172`); "I pass G2 to build the basic command interface first (chess-a0r.3.173)."; "I pass G2 to ask me to reopen after a recovery that can't finish starting (chess-a0r.3.174)"; "A, I pass G2 to ask me to reopen after a recovery that can't finish starting (chess-a0r.3.175)". Where a sentence was copied from another approval, the reading recorded on the bead applies (`.172`: record startup definitions, one vetted async stream library only if needed; `.175`: atomic first-launch roster).
+
+### Changed (dated additive amendments)
+- SDD-chess-app §11.10: startup types including the front-end kind; a recovery that cannot finish starting closes the core and asks to reopen; atomic first-launch roster; basic command interface built before part B.
+- SDD-chess-store §7.5: new method `insert_roster_if_none`. Dated note in `docs/architecture.md`; Decision Log CR-59 in `docs/requirements.md`.
+
+### Review additions (`docs/engineering/review-cr59-app-interface.md`)
+- FIND-CR59-02 to -07: SDD-chess-app §11.10.1 (teardown, refusal, open error mapping, test means, pointers); SDD-chess-store pointers and failpoint. FIND-CR59-01 is with Brian; Q-CR59-1 is open. The additions are not re-reviewed.
+
+- Q-CR59-1 answered (option B, Brian Prascher, G2, `chess-a0r.3.174`): new `CoreClosed` error for a closed core, also after `shutdown`; this supersedes "Q-CR59-1 is open" above. UT-APP-54 planned, Not Run.
+
+### Not done, not verified
+- Nothing is built, reviewed or vetted. UT-APP-52, UT-APP-53, CT-APP-39, UT-ST-094 and CT-ST-094 are planned, Not Run. Proposal item 1b (G1) is not covered. The `.3.14` split needs a program-manager plan change.
+
+## Requirements: CR-58 corrections: 2026-12-04
+
+By the systems engineer, `chess-a0r.3.154.1`. Brian Prascher, 2026-12-04, answered three correction questions "A" and approved applying the corrections, as recorded on the bead.
+
+### Changed (`docs/requirements.md`, dated additive amendments)
+- DAT-14, DAT-26 and "waiting to save" now carry the stated limit: some errors can still stop saving, and then every later result and rating is held back.
+- If saving of a finished game has stopped, "saving has stopped" is shown again when you return to it, with "waiting to save" (DAT-52).
+- Nothing is mentioned on reopening a browser tab about saves completed while it was closed (DAT-54).
+- All 15 stage 1 requirements are confirmed as Must.
+- Fuller verification cases: moves seen during the stall, refusal of a reset of an affected Player, end order, scripted and terminal end of input (CLI-5), notice contents and browser timing.
+- Correction to the entry below: what is refused is a reset of the affected **Player**, not a reset of a game.
+
+### Not done, not verified
+- All verification is Not Run. No design is approved. The applied register text has not been independently checked. Review: `docs/engineering/review-cr58-registered-requirements.md`.
+
+## Requirements: database behaviour, stage 1 (CR-58): 2026-12-04
+
+Registered by the systems engineer. Brian Prascher, 2026-12-04 session, as recorded on `chess-a0r.3.154`: "Item 0 is correct. I pass G2 and G3 for database stage 1, items 1 to 6." This approves requirement wording and direction only. No design is approved.
+
+### Added (`docs/requirements.md`)
+- DAT-9, DAT-10: a move never waits for the database, and a delayed save does not end the game.
+- DAT-24, DAT-55: listed writes wait at most 0.25 s per try on the shared writer and retry for up to 5 s (estimates).
+- DAT-17, DAT-25 to DAT-27, DAT-50, DAT-51: a finished game shows "waiting to save" until saved, cannot be changed, and endings are saved in the order they happened.
+- DAT-14, DAT-32: saving keeps retrying; a busy or unavailable database never makes the app give up.
+- DAT-52 to DAT-54: a message when saving is delayed or stopped; leaving and quitting stay possible.
+- TBR-6, TBR-7 (timing values).
+
+### Changed
+- CLI-5: a scripted run that ends with something unsaved exits 3 (before: 0 at end of input).
+- GAME-4, PLY-7: a game with an unsaved ending cannot be changed, voided or reset, and keeps its slot.
+- PLAT-4: a stop completes within 5 s (estimate) and names games not yet saved; exit status stays 0.
+
+### Limits of stage 1
+- No start-up check yet. A full or read-only disk still refuses moves. A move can wait about 1.5 s while its own game's analysis mark saves. A game open in another app window can be rated out of order. Some errors can still stop a game's saving, and then no later result or rating is saved until it is cleared, which this stage gives no way to do.
+
+### Not done, not verified
+- All verification (PV-DB-01 to -03, -07, -10, -11, -19 to -21, -29 to -31) is Not Run. Nothing was built.
+- The registered text is not independently checked. Architecture, designs, use cases, functional decomposition and test strategy are not updated. Later stages are not approved. Nothing is committed or pushed.
+
+## Done-journal collection after a startup recovery failure (2026-12-04)
+
+Store SDD §3.11.8 now records that a startup which reports `Failed` for a game may still collect its done journal if the newest verified backup contains the final game with the matching `journal_seq`. This records the architect's G0 clarification in `chess-a0r.3.140`.
+
+## "Start fresh" and restore with an empty database beside a leftover log: 2026-12-04
+
+Code and dated design notes by the software engineer. Brian Prascher, 2026-12-03 session, as recorded on `chess-a0r.3.132`: "I pass G2 for 'start fresh' moving the log aside (chess-a0r.3.132)." The case: `chess.db` is zero-length and `chess.db-wal` has content, which needs outside damage.
+
+### Changed
+- **Start fresh** (`chess-a0r.3.132`, G2): completes in this case and moves the `-wal` into the `missing-<date>` folder. Before, it refused every time. Opening the app still reports the store as missing.
+- **Restore** (`chess-a0r.3.143`, G1): no longer opens a zero-length database, so SQLite no longer deletes the `-wal`; the old files are kept as `chess.db.pre-restore-<ms>[-wal]`. A zero-length file chosen as the backup is refused as corrupt and left untouched.
+- **Documents:** dated notes on architecture D-119, D-126 and section 11.4.24, store SDD notes 14, 27(a), 36 and new note 37, and a requirements Decision Log and change-history row. No requirement statement changed.
+
+### Not done, not verified
+- No independent review; the G1 desk review of the restore fix is pending. Power loss, other volumes, concurrent recovery commands and Intel Macs are not tested. No built command reads the archived `-wal`. A `chess.db` that is a symlink to a zero-length file keeps the earlier restore check. Nothing is committed or pushed.
+
+### Dated addition, 2026-12-04: unreadable files and a symlinked database (`chess-a0r.3.143.1`, `.3.143.2`)
+- **Fixed:** with a zero-length database or backup that the app may not open, restore succeeded or reported the backup as corrupt, and "start fresh" moved the log into the archive before failing. Each now refuses as it did before these changes, and nothing is moved or deleted. "Start fresh" also refuses a read-only zero-length database for the same reason.
+- **Wording:** "no longer opens a zero-length database" above means SQLite does not open a `chess.db` that is itself an empty regular file, or an empty file chosen as the backup.
+- **Still open:** if `chess.db` is a symlink to an empty file, restore keeps a log beside the link but SQLite deletes a log beside the target.
+- Tests in `zero_db_wal_refusal.rs`. No requirement statement, error code or stored format changed. Not independently reviewed.
+
+### Known limitation accepted, 2026-12-04 (`chess-a0r.3.143.2`)
+- Brian Prascher, 2026-12-04, reply "B", relayed (`chess-a0r.3.143.2`). Restore over a `chess.db` that is a symlink to an empty file deletes the `-wal` beside the link target, which holds the only remaining data, whether the restore succeeds or fails. No statement that restore keeps the `-wal` covers this case. No code change; review condition R1-04 and the `.3.132` G2 ruling are unchanged. This replaces "Still open" above and qualifies "SQLite no longer deletes the `-wal`".
+
+### Qualification, 2026-12-04: opening the app with a symlinked empty database (`chess-a0r.3.143.3`)
+- "Opening the app still reports the store as missing" above does not always hold if `chess.db` is a symlink to an empty file. If a log with committed data sits beside the link target and none beside the link, opening the store deletes the target's log. With no other trace of earlier data, or `store.id` only, it then opens as a new store; with other traces it reports the store as missing after the deletion. With a log beside the link, it reports missing and keeps the target's log. Found by the independent review (RV-1, run 2026-12-04); judged to predate these changes, not run on the last commit.
+- Awaiting Brian Prascher's ruling. Nothing is decided and no code changed. The accepted restore limitation above does not cover it.
+
+### Fixed, 2026-12-04: a symlinked empty database (`chess-a0r.3.143.3`)
+- Brian Prascher, 2026-12-04, in his own words: "I pass G2 to fix the linked empty database case (chess-a0r.3.143.3)", with reply "A" to the scope question, relayed on the bead (G2). "A" was: fix both opening and restoring; "Reverses your B on restore."
+- **Opening** the app with a `chess.db` that links to an empty file now reports the store as missing and changes nothing. This includes a link with no log anywhere, which before opened as a new store.
+- **Restore** over such a link no longer lets SQLite open it, so the log beside the target is kept. The link is kept as `chess.db.pre-restore-<ms>`.
+- **Start fresh** still refuses and keeps both logs.
+- A data folder with such a link and no `store.id` has no in-app way out; remove the link by hand.
+- This withdraws the "Still open", "Known limitation accepted" and "Qualification" entries above. No requirement statement, error code or stored format changed. Not independently reviewed. Nothing is committed or pushed.
+
+## Requirements change history reconciled; `mate = 0` notes reviewed: 2026-12-03
+
+Record keeping and review by the systems engineer. No user decision and no approval. No requirement statement, pass criterion, ID, design or code changed.
+
+### Changed
+- **Change history** in `docs/requirements.md` (G0, `chess-a0r.3.116`): rows added for the Decision Log entries from tracker CR-42 onward that had none (CR-42 to CR-53 records, GATE-113, F-A04 to F-A08, the D-119/D-127 ruling, the CR-54 option choice and the CR-53 G2 pass), including the addition of DAT-8 under CR-49. A note explains the labels and why the Version and Date cells are unchanged. The document-control status cell now points to these records. Existing rows are unchanged.
+- **Review record** (`chess-a0r.3.161`): one Decision Log row and one change-history row.
+
+### Review result
+- The `mate = 0` notes under ANA-1, ANA-3 and IF-5: **Accept with comments**. This supersedes "not independently reviewed and the systems engineer has not reviewed the requirement notes" below, for those three notes only.
+- Minor, applied: the IF-5 note now says the turn is the one in the position after that move. Editorial, applied: the ANA-3 note now covers any position with no legal move through checkmate, as condition C1 does. Clarification only; the changed wording is not independently reviewed.
+
+### Not done, not verified
+- The notes in the architecture, store, UI and CLI designs were not part of this review. The chess-store code comments are not edited.
+- Export and import of `mate = 0` is not verified (CT-APP-37, Not Run). Nothing was built or run. Nothing is committed or pushed.
+
+## Meaning of `mate = 0` stated in the design documents: 2026-12-03
+
+Record keeping and dated notes by the system architect. Brian Prascher, relayed by the launching session: "I pass G2 for stating the meaning of mate = 0 (chess-a0r.3.161)." Meaning: the player whose turn it is has been checkmated. No requirement statement, schema, stored format, Store API, protocol or code changed.
+
+### Changed
+- Clarifying notes under requirements ANA-1, ANA-3 and IF-5, with a Decision Log and change-history row.
+- Dated notes in architecture section 7.2, the store SDD (`move_eval` DDL), the UI and CLI designs, and a pointer in app SDD section 11.9. This supersedes "stated only in the app SDD" below.
+- No note in the server, domain, rules, engine or desktop designs: by search, no text found there that defines or displays a stored evaluation (`[INF]`).
+
+### Not done, not verified
+- The matching code comments (`crates/chess-store/migrations/0001_init.sql`, `src/api_analysis.rs`) are not edited; `chess-a0r.3.161` stays open for them.
+- Export and import of `mate = 0` is not checked (CT-APP-37, Not Run). The notes are not independently reviewed and the systems engineer has not reviewed the requirement notes.
+
+## Centipawn loss for forced-mate evaluations (app SDD version 1.0.5): 2026-12-03
+
+Design text and record keeping by the system architect. Brian Prascher answered question `chess-a0r.3.162` with "A" (relayed by the launching session). No requirement statement, schema, Store API, protocol or code changed.
+
+### Changed
+- **App SDD** ALG-APP-12: centipawn loss is empty when the evaluation before or after a move is a mate score, except 0 for the move delivering mate; blunder only if a forced mate is thrown away or newly allowed. Vectors M1 to M17 and UT-APP-51 (planned, Not Run).
+- **Records:** requirements Decision Log and change-history row; tracker acceptance of `chess-a0r.3.95.2` and `.3.95.3`; `.162` closed. This supersedes the wait on that finding in the entry below.
+
+### Not done, not verified
+- The 1.0.5 text is not independently reviewed. Nothing was built or run. Nothing is committed or pushed.
+
+## CR-44 AnalysisWorker G2 conditions written into the app SDD (version 1.0.4): 2026-12-03
+
+Record keeping and design text by the system architect. Brian Prascher, 2026-12-03, verbatim, relayed by the launching session: "I pass G2 at chess-4wb with conditions C1-C8 using C1 value 1." The conditions are section 3 of `.pm/CHESS-4WB-recheck-2026-12-03.md`. No requirement statement, Store API, schema, public protocol or ID changed. No code changed.
+
+### Changed
+- **App SDD** section 11.9 and dated pointers: terminal positions (checkmate stored as `cp` empty, `mate = 0`; stalemate `cp = 0`, `mate` empty; no engine call; `best_uci` and `depth` empty), imported games, job heartbeat, `BackgroundAnalysis`, task split, readiness and retry, seams and shutdown, integration boundary.
+- **Planned cases:** UT-APP-44 to UT-APP-46, CT-APP-37 (export and import of `mate = 0`, unverified) and CT-APP-38. All Not Run.
+- **Records:** requirements Decision Log and change-history row; tracker acceptance of `chess-a0r.3.95.2`, `.3.95.3` and `.3.12.6`; findings `chess-a0r.3.148` to `.153` linked to their conditions and left open.
+
+### Not done, not verified
+- The text is not desk-checked or independently reviewed. `chess-a0r.3.95.2` waits for the desk check.
+- The meaning of `mate = 0` is stated only in the app SDD. Store SDD, architecture, requirements and front-end wording are open (`chess-a0r.3.161`).
+- The retry and backoff timing is provisional: the database retry proposal (`chess-a0r.3.154`) is not approved.
+- Nothing was built or run. Nothing is committed or pushed.
+
+### Desk check, later on 2026-12-03 (fresh system architect, G1 desk review)
+- The 1.0.4 text carries C1 to C8 without widening or narrowing the approval. This supersedes "not desk-checked" above. It is not an independent code review.
+- App SDD section 11.9 rules the three open points (heartbeat against retry backoff; engine version for a terminal-only resume; named cases) and adds UT-APP-47 to UT-APP-50 (planned, Not Run). Tracker acceptance of `chess-a0r.3.95.2` and `.3.95.3` names them.
+- New finding `chess-a0r.3.162`: the stored centipawn loss for moves into or out of a forced mate is not defined. `chess-a0r.3.95.2` waits for Brian Prascher's answer.
+
 ## CR-54 corrective acceptance and restore wording amendment (B16): 2026-12-03
 
 Record keeping and a text amendment by the system architect (G0 record, bead chess-a0r.3.135). Brian Prascher's reply of 2026-12-03 is relayed; it is verbatim in decision chess-a0r.3.138. Where the entries below say finding chess-a0r.3.96 is open, acceptance is not given or nothing may be merged, this entry supersedes them.

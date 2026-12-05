@@ -38,8 +38,9 @@ use chess_store::{DataDir, JournalError, Store, WriteCause};
 use common::child;
 use common::{block_on, gid, human, jb, new_game, options, pid, raw};
 use d4_support::{
-    ENDED, apply, corrupt_record, damaged_files, done_path, game_end, jdir, jpath, live, playing,
-    rebase_path, reopen, start_for, world, write_journal,
+    ENDED, apply, assert_only_backup, corrupt_record, damaged_files, done_path, game_end, jdir,
+    jpath, live, playing, pre_terminal_backup, rebase_path, reopen, start_for, world,
+    write_journal,
 };
 use uuid::Uuid;
 
@@ -722,6 +723,7 @@ fn the_b_r03_repair_at_startup_syncs_the_journal_directory() {
     let mut payloads = playing(1, 2);
     payloads.push(game_end(ENDED));
     let records = write_journal(&s, 1, payloads);
+    let backup = pre_terminal_backup(d.path());
     apply(&s, 1, records);
     fs::create_dir_all(jdir(d.path()).join("done")).unwrap();
     fs::hard_link(jpath(d.path(), 1), done_path(d.path(), 1)).unwrap();
@@ -743,6 +745,9 @@ fn the_b_r03_repair_at_startup_syncs_the_journal_directory() {
     // The removal itself was made; the repair left one name.
     assert!(!jpath(d.path(), 1).exists());
     assert_eq!(fs::metadata(done_path(d.path(), 1)).unwrap().nlink(), 1);
+    // Whether a `done/` journal may be collected after a `Failed` outcome is not asserted here:
+    // the pre-terminal backup keeps it, so this test is about the directory sync alone.
+    assert_only_backup(d.path(), &backup);
 }
 
 /// The aside moves sync `journal/` and then `journal/damaged/`; a failure of the second sync is

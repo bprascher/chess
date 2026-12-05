@@ -58,7 +58,7 @@ fn install(dir: &Path, spec: &str) -> FaultGuard {
 }
 
 fn append(w: &JournalWriter, p: Payload) -> Result<u64, JournalError> {
-    common::append(&w, 1, p)
+    common::append(w, 1, p)
 }
 
 fn seqs(dir: &Path, game: u128) -> Vec<u64> {

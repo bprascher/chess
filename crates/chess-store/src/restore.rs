@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use crate::api::ProcessIdentity;
 use crate::datadir::{DataDir, sqlite_path};
-use crate::error::{ExclusiveReason, JournalError, StoreError, map_io};
+use crate::error::{ExclusiveReason, JournalError, StoreError, UnavailableCause, map_io};
 use crate::fault;
 use crate::journal::files::move_no_replace;
 use crate::journal::format::{JournalRecord, Payload};
@@ -238,11 +238,17 @@ impl Job {
     }
 
     /// SEQ-ST-03 step 1: any other live process refuses the restore. A `chess.db` that cannot
-    /// be read (the usual reason to restore) has no registry to consult.
+    /// be read (the usual reason to restore) has no registry to consult. A zero-length one, or a
+    /// link to one, holds none and is not opened by SQLite, which would delete a non-empty `-wal`
+    /// beside the file, even on a read-only open (FIND-132-1, `chess-a0r.3.143.3`). One that this
+    /// process may not read still refuses.
     fn refuse_other_live_processes(&self) -> Result<(), StoreError> {
         let db = self.data.db_path();
         if !db.exists() {
             return Ok(());
+        }
+        if fs::metadata(&db).is_ok_and(|m| is_empty_file(&m)) {
+            return require_readable(&db);
         }
         let conn = match Connection::open_with_flags(
             sqlite_path(&db),
@@ -442,7 +448,7 @@ impl Job {
                     }
                     Err(_) => {
                         return Err(StoreError::Unavailable {
-                            cause: crate::error::UnavailableCause::Io(io::ErrorKind::Other),
+                            cause: UnavailableCause::Io(io::ErrorKind::Other),
                         });
                     }
                 }
@@ -792,9 +798,14 @@ fn link_aside(root: &Path, db: &Path, now: i64) -> Result<PathBuf, StoreError> {
 
 /// A backup must exist, open read-only, be a store (`user_version` at least 1) and pass
 /// `quick_check`. A missing file is `Unavailable{Io(NotFound)}`; anything that is not a verified
-/// database is `Corrupt`.
+/// database is `Corrupt`. A readable zero-length file is `Corrupt` without being opened by SQLite,
+/// so that a `-wal` beside it survives (FIND-132-1).
 fn verify_backup(backup: &Path) -> Result<(), StoreError> {
-    fs::metadata(backup).map_err(|e| map_io(&e))?;
+    let metadata = fs::metadata(backup).map_err(|e| map_io(&e))?;
+    if is_empty_file(&metadata) {
+        require_readable(backup)?;
+        return Err(StoreError::Corrupt);
+    }
     let conn = Connection::open_with_flags(
         sqlite_path(backup),
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -803,6 +814,20 @@ fn verify_backup(backup: &Path) -> Result<(), StoreError> {
         return Err(StoreError::Corrupt);
     }
     Ok(())
+}
+
+fn is_empty_file(metadata: &fs::Metadata) -> bool {
+    metadata.is_file() && metadata.len() == 0
+}
+
+/// The refusal a SQLite open gives for a file it may not read (`CannotOpen`), kept for a
+/// zero-length file that is not handed to SQLite. A plain open: nothing is read or written.
+fn require_readable(path: &Path) -> Result<(), StoreError> {
+    fs::File::open(path)
+        .map(drop)
+        .map_err(|_| StoreError::Unavailable {
+            cause: UnavailableCause::Io(io::ErrorKind::Other),
+        })
 }
 
 /// Removes a database file and its `-wal` and `-shm` (best effort, used for the stage file).

@@ -88,6 +88,8 @@ impl std::str::FromStr for EvalFlag {
 /// One `MOVE_EVAL` row. `cp` and `mate` are from **White's point of view** (decision 12,
 /// CR-9.3) and at most one is set; `cp_loss` is from the **mover's** point of view (ANA-3).
 /// `ply` is the 1-based `MOVE.ply` the evaluation follows.
+/// For `mate`: mate = 0 means the player whose turn it is has been checkmated. The turn is the
+/// one in the position after `ply`; `cp` is then empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoveEvalRow {
     pub game: GameId,

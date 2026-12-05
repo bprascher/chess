@@ -91,7 +91,7 @@ pub(crate) fn open_read_connection(db: &Path) -> Result<Connection, StoreError> 
 /// scratch file is always removed.
 // PENDING D-71 refusal wording (PM-held, Brian): only the front-end wording is open and it is
 // not in this crate.
-fn probe_durability(dir: &DataDir) -> Result<(), StoreError> {
+pub(crate) fn probe_durability(dir: &DataDir) -> Result<(), StoreError> {
     probe_durability_with(dir.root(), &|file| {
         fault::sync_file("sync.probe", dir.root(), file)
     })
@@ -457,6 +457,16 @@ pub(crate) fn open_blocking(
         );
         return Err(StoreError::Missing);
     }
+    // A link to an empty file is never given to SQLite, which resolves it and deletes a `-wal`
+    // beside the target (`chess-a0r.3.143.3`). Nothing is read or written. A target this process
+    // may not read keeps the error SQLite gave.
+    if is_link_to_empty_file(&db) {
+        File::open(&db).map_err(|_| StoreError::Unavailable {
+            cause: crate::error::UnavailableCause::Io(io::ErrorKind::Other),
+        })?;
+        tracing::warn!(reason = "link_to_an_empty_database", "refusing to open");
+        return Err(StoreError::Missing);
+    }
     // Read-only: nothing is written for SchemaTooNew or Corrupt.
     let probe = open_probe(data_dir, &db)?;
     let found = Migrator::read_version(&probe)?;
@@ -525,6 +535,12 @@ pub(crate) fn open_blocking(
             other => return other,
         }
     }
+}
+
+/// Is `path` a symlink that resolves to an empty regular file? Metadata only.
+fn is_link_to_empty_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+        && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0)
 }
 
 /// Is this a first launch? An empty file or one with no tables is (also an interrupted one); a

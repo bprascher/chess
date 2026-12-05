@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use chess_rules::Side;
 
+use tokio::sync::watch;
+
 use crate::arbiter::{AnalysisPriority, Arbiter};
 use crate::config::EngineConfig;
 use crate::driver::{HandshakeReport, UciEngine};
@@ -109,7 +111,11 @@ impl EnginePool {
             }
         };
         Ok(EngineHandle {
-            kind: HandleKind::Analysis { arbiter, priority },
+            kind: HandleKind::Analysis {
+                arbiter,
+                priority,
+                cancel: Arc::new(watch::Sender::new(0)),
+            },
         })
     }
 
@@ -167,6 +173,9 @@ enum HandleKind {
     Analysis {
         arbiter: Arc<Arbiter>,
         priority: AnalysisPriority,
+        /// This handle's stop signal, shared with its clones only. `stop()` reaches the
+        /// requests made through them, running or still waiting, and no one else's.
+        cancel: Arc<watch::Sender<u64>>,
     },
 }
 
@@ -199,9 +208,15 @@ impl Engine for EngineHandle {
     async fn search(&self, req: SearchRequest) -> Result<SearchResult, EngineError> {
         match &self.kind {
             HandleKind::Computer(e) => e.search(req).await,
-            HandleKind::Analysis { arbiter, priority } => {
+            HandleKind::Analysis {
+                arbiter,
+                priority,
+                cancel,
+            } => {
+                // Subscribed before any wait, so a stop from here on is not lost.
+                let cancel = cancel.subscribe();
                 req.limits.validate()?; // the instance checks the multipv cap
-                arbiter.search(*priority, req).await
+                arbiter.search(*priority, req, cancel).await
             }
         }
     }
@@ -209,7 +224,7 @@ impl Engine for EngineHandle {
     fn stop(&self) {
         match &self.kind {
             HandleKind::Computer(e) => e.stop(),
-            HandleKind::Analysis { arbiter, priority } => arbiter.stop(*priority),
+            HandleKind::Analysis { cancel, .. } => cancel.send_modify(|n| *n = n.wrapping_add(1)),
         }
     }
 

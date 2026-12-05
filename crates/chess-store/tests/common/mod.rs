@@ -14,6 +14,7 @@
 )]
 
 pub mod child;
+pub mod wal;
 pub mod world;
 
 use std::future::Future;

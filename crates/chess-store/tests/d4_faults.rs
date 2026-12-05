@@ -25,8 +25,8 @@ use chess_store::journal::{RecoveryOutcome, ResumeError, scan_file};
 use chess_store::{DataDir, JournalError, Store};
 use common::{block_on, gid, jb};
 use d4_support::{
-    ENDED, apply, corrupt_record, damaged_files, done_path, dump, game_end, jpath, live, playing,
-    rebase_path, reopen, write_journal,
+    ENDED, apply, assert_only_backup, corrupt_record, damaged_files, done_path, dump, game_end,
+    jpath, live, playing, pre_terminal_backup, rebase_path, reopen, write_journal,
 };
 use uuid::Uuid;
 
@@ -186,6 +186,7 @@ fn b_r03_an_error_between_the_link_and_the_removal_is_repaired_by_the_next_start
     let mut payloads = playing(1, 2);
     payloads.push(game_end(ENDED));
     let records = write_journal(&s, 1, payloads);
+    let backup = pre_terminal_backup(d.path());
     apply(&s, 1, records);
     let journal = s.journal().unwrap();
     let (writer, _) = block_on(journal.open_for_resume(&s, &gid(1))).unwrap();
@@ -204,6 +205,7 @@ fn b_r03_an_error_between_the_link_and_the_removal_is_repaired_by_the_next_start
     );
     assert_eq!(fs::metadata(done_path(d.path(), 1)).unwrap().nlink(), 1);
     assert!(!jpath(d.path(), 1).exists());
+    assert_only_backup(d.path(), &backup);
 }
 
 /// D3-10 and D-87: the whole journal reaches the applier in ONE call. One transaction commit

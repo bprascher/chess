@@ -45,6 +45,9 @@ pub(crate) enum DrawDecision {
 pub(crate) enum ContextError {
     #[error("the game context is unavailable")]
     Unavailable,
+    /// The store was busy or unavailable; a caller that may wait can retry (SDD 11.9 C6).
+    #[error("the game context is temporarily unavailable")]
+    Transient,
 }
 
 #[derive(Debug, Error)]
@@ -225,6 +228,14 @@ pub(crate) trait EngineFactory: Send + Sync {
     ) -> Result<Self::Handle, EngineError>;
 
     fn analysis(&self, priority: AnalysisPriority) -> Result<Self::Handle, EngineError>;
+
+    /// The engine's own name from the handshake of the instance behind `handle`. When it has
+    /// had no handshake, the process is started and the handshake completed. No position and no
+    /// search are sent (SDD 11.9 C7, ruling 2).
+    fn version(
+        &self,
+        handle: &Self::Handle,
+    ) -> impl Future<Output = Result<String, EngineError>> + Send;
 }
 
 impl EngineFactory for EnginePool {
@@ -247,6 +258,25 @@ impl EngineFactory for EnginePool {
 
     fn analysis(&self, priority: AnalysisPriority) -> Result<Self::Handle, EngineError> {
         self.analysis(priority)
+    }
+
+    async fn version(&self, handle: &Self::Handle) -> Result<String, EngineError> {
+        let report = match handle.handshake_report().await {
+            Some(report) => report,
+            None => {
+                handle.warm().await?;
+                handle
+                    .handshake_report()
+                    .await
+                    .ok_or(EngineError::BadOutput)?
+            }
+        };
+        // No version is invented when the engine names none.
+        report
+            .info
+            .id_name
+            .filter(|name| !name.is_empty())
+            .ok_or(EngineError::BadOutput)
     }
 }
 
@@ -284,12 +314,36 @@ where
         self.request_with_id(purpose, request, None).await
     }
 
+    /// Authorizes a background search and returns it before contacting the engine. The worker
+    /// can drain the context lookup on shutdown and still drop a search already in progress.
+    pub(crate) async fn prepare_background_analysis(
+        &self,
+        game_id: GameId,
+        request: SearchRequest,
+    ) -> Result<impl Future<Output = Result<SearchResult, GatewayError>> + Send + '_, GatewayError>
+    {
+        self.prepare_request(EnginePurpose::BackgroundAnalysis { game_id }, request, None)
+            .await
+    }
+
     async fn request_with_id(
         &self,
         purpose: EnginePurpose,
         request: SearchRequest,
         search_id: Option<u64>,
     ) -> Result<SearchResult, GatewayError> {
+        self.prepare_request(purpose, request, search_id)
+            .await?
+            .await
+    }
+
+    async fn prepare_request(
+        &self,
+        purpose: EnginePurpose,
+        request: SearchRequest,
+        search_id: Option<u64>,
+    ) -> Result<impl Future<Output = Result<SearchResult, GatewayError>> + Send + '_, GatewayError>
+    {
         let context = if let Some((game_id, action)) = policy_action(purpose) {
             let context = match self.context_provider.context(game_id).await {
                 Ok(context) => context,
@@ -308,6 +362,16 @@ where
         } else {
             None
         };
+        Ok(self.search_authorized(purpose, request, search_id, context))
+    }
+
+    async fn search_authorized(
+        &self,
+        purpose: EnginePurpose,
+        request: SearchRequest,
+        search_id: Option<u64>,
+        context: Option<GameContext>,
+    ) -> Result<SearchResult, GatewayError> {
         let priority = priority_for(purpose);
         let engine = match purpose {
             EnginePurpose::ComputerMove { .. } | EnginePurpose::ComputerDrawDecision { .. } => {
@@ -363,6 +427,13 @@ where
                 Err(error.into())
             }
         }
+    }
+
+    /// The version text stored with each evaluation (SDD 11.9 C7). It names no game and starts
+    /// no search, so it is not a policy-checked purpose and writes no audit entry.
+    pub(crate) async fn analysis_engine_version(&self) -> Result<String, GatewayError> {
+        let engine = self.engines.analysis(AnalysisPriority::Background)?;
+        Ok(self.engines.version(&engine).await?)
     }
 
     pub(crate) fn audit(&self) -> Vec<AuditEntry> {
@@ -720,6 +791,10 @@ mod tests {
         fn analysis(&self, _priority: AnalysisPriority) -> Result<Self::Handle, EngineError> {
             Ok(self.clone())
         }
+
+        async fn version(&self, _handle: &Self::Handle) -> Result<String, EngineError> {
+            Ok("FakeEngine".to_owned())
+        }
     }
 
     #[derive(Clone)]
@@ -744,6 +819,10 @@ mod tests {
 
         fn analysis(&self, _priority: AnalysisPriority) -> Result<Self::Handle, EngineError> {
             self.analysis_calls.fetch_add(1, Ordering::Relaxed);
+            Err(EngineError::SpawnFailed)
+        }
+
+        async fn version(&self, _handle: &Self::Handle) -> Result<String, EngineError> {
             Err(EngineError::SpawnFailed)
         }
     }
