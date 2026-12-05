@@ -1,0 +1,390 @@
+3		**Status:** Baselined v1.0, 2026-10-26, with later amendments, addenda and dated notes. Their full text, and the history
+130	2.1 Build and release view (enabling system, D-31)	- **Calibration (F-3.9; Addendum A, D-57).** The function is the nightly job, so F-3.9 stays allocated to `CI checks` (t
+163	2.2 Allocation blocks (normative names, D-32)	| `chess-app core :: Calibration run` | Core part | `chess-app` (`calibration`: matches between classes and reference se
+218	3.2 Crate dependency graph	*Amended 2026-10-31 (AMD-1, D-38). The known open issue of the SDD triage is resolved here: 5.7 already named three `che
+292	3.2 Crate dependency graph	*Addendum H (2026-11-09, D-93): the box "shakmaty + pgn-reader (D-3)" above is history. `chess-rules` has its own PGN to
+297	3.2 Crate dependency graph	3. **What a front-end may use from below `chess-app`** is exactly the curated list of named `pub use` items in the `ches
+298	3.2 Crate dependency graph	4. **Production wiring is inside `chess-app`.** `Core::open_default(CoreConfig)` builds the production engine factory, s
+308	3.3 Crate responsibilities	| `chess-rules` | Positions, legal-move generation, check/mate/stalemate, draw detection, SAN and coordinate parsing (le
+311	3.3 Crate responsibilities	| `chess-store` | SQLite access (`rusqlite`, bundled SQLite), WAL, busy timeout, versioned migrations with a pre-migrati
+312	3.3 Crate responsibilities	| `chess-app` | **The shared core.** Name validation (PLY-6: trim, NFC, grapheme-cluster count, control-character check,
+314	3.3 Crate responsibilities	| `chess-cli` | `chess` binary: argument parsing (`clap`); `install-cli` and `serve` lifecycle (config errors, signals);
+329	3.4 Baseline versions (CR-7.3, FIND-006)	| TypeScript | **7.0.2** | 2026-07-08 | Strict mode (SWE-001 ASM-S1) *Note 2026-11-09 (Addendum J, D-103; Brian, G2; F1)
+330	3.4 Baseline versions (CR-7.3, FIND-006)	| `shakmaty` / `pgn-reader` | **0.30.2** / **0.29.1** | 2026-10-07 | D-3. Step-1 dependencies; pre-1.0 versions, so the 
+338	3.4 Baseline versions (CR-7.3, FIND-006)	| `toml` / `tracing` / `tracing-appender` / `thiserror` / `serde` | **1.1.8** / **0.1.44** / **0.2.5** / **2.0.21** / **
+342	3.4 Baseline versions (CR-7.3, FIND-006)	| Test and lint tools | `proptest` **1.12.0**, `insta` **1.49.0**, `cargo-mutants` **27.1.0**, `cargo-llvm-cov` **0.9.1*
+347	3.4 Baseline versions (CR-7.3, FIND-006)	**Toolchain and test-tool policy (D-76, Amendment 8 Addendum B; Brian Prascher, G2, approved 2026-11-04).** The project 
+353	3.4 Baseline versions (CR-7.3, FIND-006)	| `serde` (derive) | `chess-domain`, `chess-store`, `chess-app` | D-3 | A 3.2 omission corrected. `chess-rules` and `che
+367	3.4 Baseline versions (CR-7.3, FIND-006)	**Deferred (spike first).** File locking and `F_FULLFSYNC` (review row D-7): the standard library may already provide `f
+375	3.4 Baseline versions (CR-7.3, FIND-006)	- `rand` and `rand_chacha` (review row D-31): the project owns `SplitMix64` (§4.6). *G0 note 2026-11-09 (Addendum J, loo
+379	3.4 Baseline versions (CR-7.3, FIND-006)	#### 3.4.1 Admissions recorded 2026-11-09 (Addendum J; D-101 to D-107)
+381	3.4 Baseline versions (CR-7.3, FIND-006)	*Dated amendment (F5 option A, Brian Prascher, G2, 2026-11-09, relayed by the coordinator, no verbatim quote). The two t
+393	3.4 Baseline versions (CR-7.3, FIND-006)	| `crc32fast` | **1.5.3** (1.5.4 is dated 2026-11-01, after the baseline) | 2026-10-20 | MIT OR Apache-2.0 | default; CR
+505	4.1 Internal structure	**Amendment 7 (AMD-2, AMD-10, D-39).** The store is drawn outside the "edges" box because it is **not** a trait: `chess-
+632	4.4 Mode policy as a single table	| Switch the active Player (`SelectProfile`) while a game is open in this front-end session (PLY-2: "only while no game 
+640	4.4 Mode policy as a single table	Every `GameSnapshot` includes `allowed_actions`, computed from this table. *Addendum G, FND-RR2-07 (text only):* for a s
+642	4.4 Mode policy as a single table	*Addendum I note (2026-11-09, D-98, D-99, D-100; the table above is not rewritten).* (1) **Clock selection** is a setup 
+644	4.4 Mode policy as a single table	*Addendum P note (D-159, 2026-12-02).* c-c has no draw reply: `Policy::check` answers `state_not_allowed` for `RespondDr
+661	4.5 Engine gateway and Strict-mode integrity	The gateway looks up the game's state and mode and calls `Policy::check` before it touches the engine. *Amd 8 Addendum A
+663	4.5 Engine gateway and Strict-mode integrity	*Addendum I note (2026-11-09, D-99).* The comment on `WhatIf` above ("Training live, or any finished game") stays true a
+669	4.6 Computer Players	- **Roster generation** (pure, `chess-domain`): `RosterGen::new(seed, uci_elo_range)` takes the pinned range as a plain 
+670	4.6 Computer Players	- **Playing a move:** limits = min(personality movetime, the active profile's max-think-time preference (UI-1), a clock-
+671	4.6 Computer Players	- *Dated note 2026-11-09 (Addendum J; chess-a0r.3.4; **PROPOSED, not approved**).* The Stockfish 19 run of 2026-11-09 ([
+672	4.6 Computer Players	- *Dated note 2026-11-09 (Addendum K, D-112; **DECIDED by Brian Prascher, 2026-11-09, relayed by the coordinator, bead c
+673	4.6 Computer Players	- **Calibration** is owned by `chess-app` (Addendum A, ruling 4, D-57). `chess_app::calibration` plays the matches betwe
+684	4.7 Engine process management	*Amended 2026-10-31 (AMD-12).* **Priority is by preemption lanes, not by `nice`.** Interactive requests (computer moves,
+703	4.8 Concurrency and threading model (D-13)	**Backpressure.** Event channels are bounded `broadcast` channels. A subscriber that lags (`RecvError::Lagged`) is sent 
+737	5. Protocol (front-end ↔ core)	One set of Rust types in `chess-app::protocol`, `serde`-serialized, with TypeScript types exported by `ts-rs` into `ui/s
+749	5.1 Shape	**Amendment 7 additions (AMD-6, decision 10 accepted as a package; the app design governs the exact shapes).** Evidence 
+752	5.1 Shape	- **Typed-move reply shapes (Addendum A, D-51, D-52).** Success: `ParsedMove{uci, san}` on the wire, where `uci` is the 
+766	5.1 Shape	- **Export reply and write failure (Addendum A, D-55).** The reply to `ExportPgn` and `ExportData` is `ExportedFile{name
+895	5.5 Error catalogue	| `JournalWriteFailed{cause}` | `GameSession` | The move journal can't be written (disk full, read-only) | The move isn'
+898	5.5 Error catalogue	| `IllegalMove{reason}` | `GameSession` / `chess-rules` | Move not legal in the current position. *Addendum A, D-51:* al
+900	5.5 Error catalogue	| `Denied{reason}` | `Policy` (via services and gateway) | Action not allowed in this mode, matchup, or state. Reasons i
+903	5.5 Error catalogue	| `ParseError{kind: move, reason, ...}` | `AnalysisService` (`Query::ParseMove`) | *Addendum A, D-51.* Typed move text t
+904	5.5 Error catalogue	| `MalformedFrame{reason}` | transport adapters (WebSocket, Tauri), using the shared envelope helpers | *Addendum A, D-5
+905	5.5 Error catalogue	| `ExportWriteFailed{cause}` | Tauri shell (Downloads folder), `ImportExportService` (a CLI `--output` or `FileRef::Path
+916	5.5 Error catalogue	| `ProtocolMismatch{server, client}` | WebSocket adapter | A browser tab from an older build (D-16). *Amd 7 (superseded 
+920	5.5 Error catalogue	| `JournalUnreadable{game_id, recovered_moves}` | `SessionRegistry` at resume | The journal could not be read in full (D
+928	5.6 Protocol reliability, idempotency, and versioning	- **Envelope (Addendum A, D-53; replaces "every frame has an `id`").** `{id?, kind, body}`. `id` is a client-chosen requ
+932	5.6 Protocol reliability, idempotency, and versioning	  - `StartGame` carries a client-generated `game_uuid`. A repeat with the same uuid returns the existing game instead of
+943	5.7 Internal interface contracts	| `Engine` trait, `EnginePool` | `chess-engine` → `EngineGateway` | Async, cancellable | *Amended 2026-10-31 (AMD-3; sha
+944	5.7 Internal interface contracts	| `Store` handle and repositories | `chess-store` → `chess-app` services | Calls to the store thread over a channel (D-1
+945	5.7 Internal interface contracts	| `MoveJournal`, `JournalWriter` (Amd 7, AMD-3) | `chess-store` → `GameSession`, `SessionRegistry`, `PlayerService` (voi
+946	5.7 Internal interface contracts	| `JournalCodec` (Amd 7, D-41) | `chess-app` (pure), between `chess-domain` `Fact` and `chess-store` `JournalRecord` | P
+947	5.7 Internal interface contracts	| Calibration run (Addendum A, D-57) | `chess-app` (`calibration`) → `chess-cli` (`chess calibrate`) | In-process async 
+948	5.7 Internal interface contracts	| Test support (Addendum A, FIND-JR-006) | `chess-app`, Cargo feature `test-support` → the tests of `chess-app`, `chess-
+950	5.7 Internal interface contracts	| PGN/FEN I/O | `chess-rules` (wrapping `pgn-reader`/`shakmaty`) → `ImportExportService`, `GameSetupService`, `AnalysisS
+1020	6.1 CLI (`chess`): ratatui terminal UI	Exit codes (CLI-5, TBD-21): 0 game reached a result, 1 usage or setup error, 2 engine unavailable, 3 store error (*Adden
+1198	7.1 Technology	- **Automatic backups (D-35; stated in DAT-5 by CR-5.1).** Requirements DAT-5 and DAT-6 assume a "most recent backup" ex
+1355	7.2 Data model (baseline v1.0)	*Dated note 2026-12-03 (G2 passed by Brian Prascher, relayed, `chess-a0r.3.161`; additive; the diagram is unchanged).* `
+1358	7.2 Data model (baseline v1.0)	- **Stored-format batch (Amd 7, AMD-5, D-41; G3, decided before any store code exists, nothing is released).** (1) `GAME
+1378	7.2 Data model (baseline v1.0)	  - **Unfinished games are voided by the reset (D-30; user 2026-10-27, closes OQ-8).** *Superseded rule (baseline v1.0):
+1381	7.2 Data model (baseline v1.0)	    - **Journal and lock.** Before the transaction, `PlayerService` tries the game's journal `flock`. If it gets the loc
+1423	7.2 Data model (baseline v1.0)	- **Time accounting (DAT-3):** *(Amd 8, D-63, approved 2026-11-04: the three totals are carried in the `GameEnd` record 
+1440	7.4 Data ownership and transaction boundaries	| `PLAYER`, `PREFERENCES` | `PlayerService` | all services, front-ends via queries | **Register:** `PLAYER` + default `P
+1442	7.4 Data ownership and transaction boundaries	| `COMPUTER_PROFILE` | `PlayerService` (via `RosterGen`) | `EngineGateway`, stats | Roster batch of N Players (1 to 25),
+1452	7.4 Data ownership and transaction boundaries	*Amended 2026-12-05 (CR-59; G2, Brian Prascher, relayed, `chess-a0r.3.175`):* for the `COMPUTER_PROFILE` first-launch ro
+1487	7.6 Move journal: the local cache that always wins (Q54, D-23)	- *Amended 2026-10-31 (AMD-4, D-41; G3, decided before any store code; `journal_version` stays 1 because nothing is rele
+1489	7.6 Move journal: the local cache that always wins (Q54, D-23)	**One fact, one record kind (AMD-4, D-41; table rewritten by Addendum A).** `JournalCodec` in `chess-app` (§5.7) convert
+1494	7.6 Move journal: the local cache that always wins (Q54, D-23)	| `Move{ply, mv, think_ms, clocks_after, played_at}` | `Move` | `ply`, `uci` (= `mv.to_uci()`), `think_ms`, `white_ms`, 
+1505	7.6 Move journal: the local cache that always wins (Q54, D-23)	**`content_hash` (ruling 1, D-42).** It is `"sha256:" + hex(...)`, never null in `GameEnd`, `Abort` and `Voided`, becaus
+1518	7.6 Move journal: the local cache that always wins (Q54, D-23)	- **Start order.** The slot claim and the `GAME` row come first, in one store transaction; then the journal is created w
+1519	7.6 Move journal: the local cache that always wins (Q54, D-23)	- **Ply base (Addendum H, D-92, 2026-11-09).** `Fact::Move.ply` is the number of plies already played before the move (z
+1520	7.6 Move journal: the local cache that always wins (Q54, D-23)	- **Conformance.** A property test over every `Fact` variant checks `record_to_fact(fact_to_record(f, ctx)) == C(f)` (FF
+1529	7.6 Move journal: the local cache that always wins (Q54, D-23)	**After a failed or ambiguous append (Addendum E, D-82; desk review F-01; G1, inside `chess-store`, no format change).**
+1536	7.6 Move journal: the local cache that always wins (Q54, D-23)	- **a damaged record in the middle** (bad CRC with intact records after it, or an unreadable header) is not a torn tail.
+1539	7.6 Move journal: the local cache that always wins (Q54, D-23)	- **Terminal re-check on resume (Amd 8, D-65, approved by Brian, 2026-11-04, Board BP-002; G2).** A `Move` record and th
+1540	7.6 Move journal: the local cache that always wins (Q54, D-23)	- **Partial-step failure: adopt the durable prefix (Amd 8, D-65, approved 2026-11-04, Board BP-003; G1).** A step can pr
+1541	7.6 Move journal: the local cache that always wins (Q54, D-23)	- **The held session (`open_held`), Addendum E, D-86 (desk review F-12, XC-APP-A8-2).** A held session journals no `Susp
+1542	7.6 Move journal: the local cache that always wins (Q54, D-23)	- if `GAME.status` is already `voided` but the journal has no `Voided` record (a crash between the reset commit and the 
+1644	8.2 Deployment and packaging (D-18; one bundle per D-16)	- *Dated note 2026-11-09 (Addendum K, D-112, D-115).* The Stockfish 19 run shows the macOS asset is universal (`lipo -ar
+1657	8.2 Deployment and packaging (D-18; one bundle per D-16)	    - **Status 2026-11-09 (Addendum J; chess-a0r.3.4; PROPOSED, not approved).** The live run of `fetch.sh --trust-on-fi
+1668	8.2 Deployment and packaging (D-18; one bundle per D-16)	  - The config file is `~/Library/Application Support/Chess/config.toml`. `--config <path>` or `CHESS_CONFIG` points els
+1706	9. Testing architecture (mapping test-strategy onto this design)	| Amendment 2 behaviours | Core integration and PTY/Playwright: name rules (case, grapheme clusters, NFC, control charac
+1719	9. Testing architecture (mapping test-strategy onto this design)	| FF-3 | Property test: `record_to_fact(fact_to_record(f, ctx)) == C(f)` for every `Fact` variant, where `C(f)` is `f` e
+1720	9. Testing architecture (mapping test-strategy onto this design)	| FF-4 | The hash stored for a **completed or aborted** game equals the hash of its own exported PGN after re-import, **
+1734	10.1 Allocation: every requirement to one primary component	*Amendment 7 (AMD-11, XC-29).* Where two SDDs claim the same requirement as primary, the primary component stays as in t
+1742	10.1 Allocation: every requirement to one primary component	| PLY-2 | `PlayerService` (register; profile chooser at launch) | `EloCalc` start values on both tracks, `PREFERENCES`, 
+1790	10.1 Allocation: every requirement to one primary component	Every requirement in requirements.md at its 2026-10-26 baseline has a primary component (checked by script against the r
+1802	10.1 Allocation: every requirement to one primary component	| DAT-5 | `chess-store` (`quick_check`, restore flow) | `RestoreBackup` **Amd 2:** Restore replays every retained journa
+1830	10.1 Allocation: every requirement to one primary component	- TBD-21: exit codes 0 result reached, 1 usage or setup error, 2 engine unavailable, 3 store error, 4 stopped by a signa
+1839	10.1 Allocation: every requirement to one primary component	- TBD-33 (added by requirements Amendment 3, CR-5.1; from D-35, `ESTIMATE`): automatic backup when the newest is older t
+1849	10.2 Reverse check: elements without a driving requirement	| Automatic backups (D-35) | DAT-5 (Amendment 3, CR-5.1: cadence and retention stated); also serves DAT-6 | Keep. Driven
+1919	10.4 Disposition of the systems engineer's handoff (docs/handoff_se_to_architect.md)	| SE FG-14, OQ-12 | Closed by requirements Amendment 3 (CR-5.1): F-6.15 is the automatic backup function | §7.1, D-35 |
+1944	11. Decisions	| D-17 | Full-data import (DAT-2) | **Merge (decided):** preview the conflicts, then the user picks Replace or Keep both
+1945	11. Decisions	| D-18 | Install layout and engine discovery | `Chess.app` is the only artifact. It contains `chess` and `stockfish`, an
+1946	11. Decisions	| D-19 | CLI run-mode selection | Ordered rule: headless if `--headless` or top-level setup flags; plain if `--plain` or
+1947	11. Decisions	| D-20 | ECO classification | Bundled opening table, generated in `chess-rules` (*Amd 8 Addendum A, D-75: the earlier wo
+1951	11. Decisions	| D-24 | Config file and port resolution (Q55) | `config.toml` in the data dir. Precedence: CLI flag, then config file, 
+1953	11. Decisions	| D-26 | Player reset (PLY-7) | Humans only. *Revised 2026-10-27: allowed with unfinished games, which the reset voids (
+1956	11. Decisions	| D-29 | Full-data export format (DAT-2, IF-5) | One zip: `manifest.json`, `games.pgn` with UUID and clock tags, `player
+1961	11. Decisions	| D-34 | Import and identity rules: PGN duplicates, archive contents, deterministic roster UUIDs (CR-4.1, CR-4.2, CR-4.3
+1962	11. Decisions	| D-35 | Handling damaged data and backups (CR-4.16, DAT-5, DAT-6, DAT-7) | A failed pre-upgrade backup stops the upgrad
+1968	11. Decisions	| D-41 | Journal contract and the stored-format batch (XC-1, XC-2, XC-8, XC-27; UR-03, UR-15, UR-18, UR-19) | Add journa
+1969	11. Decisions	| D-42 | `content_hash` (XC-6; UR-07) | `"sha256:" + hex(SHA-256(canonical_form))`, `canonical_form` from `chess-rules`,
+1972	11. Decisions	| D-45 | Typed-move parsing by `Query::ParseMove` (XC-11; UR-10) | `chess-rules` is the only parser. `Query::ParseMove{g
+1973	11. Decisions	| D-46 | Roster independent of the live engine (XC-25; UR-12) | `UCI_Elo` range is the pinned constant `PINNED_UCI_ELO_R
+1978	11. Decisions	| D-51 | `Query::ParseMove` failure shape (FIND-JR-007; UF-CLI-014; Addendum A) | `ParseError` becomes one code with a `
+1979	11. Decisions	| D-52 | `ParsedMove` wire shape and the rules type (FIND-JR-007; ASM-RUL-006; Addendum A) | The wire type is `ParsedMov
+1980	11. Decisions	| D-53 | Event envelope and which frames carry an `id` (FIND-JR-013; UF-SRV-014; IA-UI-7; Addendum A) | `id` is on reque
+1981	11. Decisions	| D-54 | `MalformedFrame{reason}` (FIND-JR-015; UR-29; Addendum A) | A dedicated catalogue code in §5.5, additive. `reas
+1982	11. Decisions	| D-55 | Export write failure and the export reply (UF-TAU-012, UF-TAU-014; Addendum A) | New code **`ExportWriteFailed{
+1983	11. Decisions	| D-56 | Where "switch the active Player only while no game is open" is enforced (OQ-APP-001; PLY-2; Addendum A) | In th
+1984	11. Decisions	| D-57 | Who owns the calibration run (FIND-JR-017; F-3.9; Addendum A) | `chess-app` owns the matches, the SPRT and the 
+1985	11. Decisions	| D-58 | Crash recovery of an interrupted game (OQ-DOM-007; FIND-JR-002; Addendum A) | `replay` reports `interrupted`. O
+1990	11. Decisions	| D-63 | `GameEnd` carries the finalize time totals (BP-001; flag F1; Amendment 8) | `GameEnd` gains `white_time_used_ms
+1991	11. Decisions	| D-64 | "Custom start" defined once, and a `custom_start` column (BP-005; flags F4, F5; Amendment 8) | A start position
+1992	11. Decisions	| D-65 | Crash recovery: terminal re-check on resume and the partial-step policy (BP-002, BP-003; amends D-58; Amendment
+1993	11. Decisions	| D-66 | Reconcile treats `db_seq > last_intact_seq` as damage (BP-004; Amendment 8) | When `GAME.journal_seq` is greate
+1994	11. Decisions	| D-67 | OQ-20: the hash of a voided game (BP-008; flag F7; Amendment 8) | **Option A with five conditions**, as Brian d
+1995	11. Decisions	| D-68 | Hash scope, the `Date` rule and a canonical-form version in the value (BP-006, BP-007; amends D-42; Amendment 8
+1996	11. Decisions	| D-69 | `Voided.ended_at`, and `journal_seq` of a voided game (BP-009; flag F6; Amendment 8) | `Voided` gains `ended_at
+1997	11. Decisions	| D-70 | The remaining stored-format details, frozen as one batch (BP-010 (1) to (10), BP-016 (1) to (4), BP-017; Amendm
+1998	11. Decisions	| D-71 | Refuse a data directory that cannot do `F_FULLFSYNC` (BP-014; replaces the fallback of ASM-ST-4; Amendment 8) |
+1999	11. Decisions	| D-72 | Recovery refinements: D-58 text and door class, startup finalize order, SAN mismatch on replay (BP-011, BP-012,
+2000	11. Decisions	| D-73 | `open_for_calibration` guard (BP-015; amends D-57; Amendment 8) | **Board-recommended; confirmed by Brian, 2026
+2001	11. Decisions	| D-74 | Where `EngineGateway` gets the game state it policy-checks (OQ-13; UF-APP-16; app SDD OQ-APP-007; Amd 8 Addendu
+2002	11. Decisions	| D-75 | Where the ECO table and `eco::lookup` live (readiness condition C-1, FIND-001; amends D-20; Amd 8 Addendum A) |
+2003	11. Decisions	| D-76 | Toolchain and test-tool policy: stable Rust only; coverage tool admitted; fuzzing tools not admitted (dependenc
+2004	11. Decisions	| D-77 | OQ-24 and OQ-25: calibration feature and the store-work block (Board BP-015; the Board's verdict; Amd 8 Addendu
+2005	11. Decisions	| D-78 | Time totals of a game that is suspended and resumed: where the accumulated time comes from (XC-DOM-A8-1, XC-APP
+2006	11. Decisions	| D-79 | The SAN comparison of D-72 (BP-013) needs `san` and `fen_after`, which `Fact::Move` does not carry: the replay 
+2007	11. Decisions	| D-80 | The command set of the `JournalDegraded` state that D-65 part 2 left to the app design (XC-APP-A8-1; beads ches
+2008	11. Decisions	| D-81 | `cargo-nextest`: not adopted for now (dependency-lookup F3; amends the "not decided" line of D-76; Amd 8 Addend
+2009	11. Decisions	| D-82 | What the journal writer does after a failed or ambiguous append (desk review F-01; beads chess-a0r.1.21; Amd 8 
+2010	11. Decisions	| D-83 | The journal rebase after damage (desk review F-03; beads chess-a0r.1.23; Amd 8 Addendum E) | **Define the rebas
+2011	11. Decisions	| D-84 | One stamp for `GAME.started_at` and the `Start` record's `wall_ms`; the start order and the row-without-journal
+2012	11. Decisions	| D-85 | `ended_at` of a game ended by the terminal re-check (desk review F-08; Amd 8 Addendum E) | `ended_at` is the `w
+2013	11. Decisions	| D-86 | The held session and `SuspendResume` (XC-APP-A8-2; desk review F-12; Amd 8 Addendum E) | **Accepted as the app 
+2014	11. Decisions	| D-87 | A journal with `GameEnd` followed by `Voided` (XC-APP-A8-4; XC-DOM-A8-3; desk review F-12; Amd 8 Addendum E) | 
+2015	11. Decisions	| D-88 | A start that was never acknowledged leaves a zero-move row that holds a slot (desk review F-13; Amd 8 Addendum 
+2016	11. Decisions	| D-89 | What a session publishes to its subscribers on entering `JournalDegraded` (OQ-APP-015, FIND-R23-010, desk revie
+2020	11. Decisions	| D-93 | The PGN tokenizer and reader are `chess-rules` code; `pgn-reader` is not a dependency (B4; desk review R2; ches
+2022	11. Decisions	| D-95 | What a PGN import must report (B6; desk review R7; RF-04) | **A warnings list.** Each imported `PgnGame` carrie
+2025	11. Decisions	| D-98 | A clock cannot be changed after a game has started; `SelectClock` is removed from the in-game policy (SE R-1 / 
+2028	11. Decisions	| D-101 | Dependency admissions of lookup step 2 (DL2-1 to DL2-4, DL2-13, DL2-15, F5; Addendum J) | **Admit as direct de
+2029	11. Decisions	| D-102 | `tokio` features per crate and the logging crates (DL2-5, DL2-6; Addendum J) | **`tokio` feature sets as in §3
+2030	11. Decisions	| D-103 | TypeScript with `typescript-eslint`; what `npm audit` gates (DL2-8, DL2-9, F1, F2; Addendum J; decides bead ch
+2031	11. Decisions	| D-104 | `deny.toml` policy (DL2-10, F3, F4; Addendum J) | **Allow `Zlib`; allow `MPL-2.0` only through `[[licenses.exc
+2032	11. Decisions	| D-105 | Test tools (DL2-7, DL2-11, DL2-12, F7; Addendum J) | **`expectrl` 0.9.0 + `vt100` 0.18.1** (with the D-104 han
+2033	11. Decisions	| D-106 | CI product and gate of record (bead chess-85m; Addendum J) | **GitHub Actions with every action pinned by comm
+2034	11. Decisions	| D-107 | File primitives and `unsafe` in `chess-store` (DL2-14, OQ-14; Addendum J) | **The standard library only:** `Fi
+2035	11. Decisions	| D-108 | The pre-upgrade copy `chess.db.bak-v<N>` is replaced, not kept, for v1 (store part A finding F-A02; Addendum K
+2036	11. Decisions	| D-109 | D-71 refuses on **any** probe error (FIND-OQ14-003; Addendum K; amends D-71) | The open probe `sync_all` on th
+2037	11. Decisions	| D-110 | The D-83 no-replace moves use `hard_link` then `remove_file` (FIND-OQ14-004; Addendum K; supplements D-83, D-1
+2038	11. Decisions	| D-111 | Workspace lint `unsafe_code = "forbid"` (FIND-OQ14-002; chess-me6; Addendum K) | Set `unsafe_code = "forbid"` 
+2039	11. Decisions	| D-112 | `PINNED_UCI_ELO_RANGE = 1320..=3190` is final; ASM-3 facts (1) and (2) are closed (chess-a0r.3.4; Addendum K; 
+2040	11. Decisions	| D-113 | F7 fallback is option C (OQ-33 closed; Addendum K; supplements D-105) | If the Vitest browser-mode spike for c
+2041	11. Decisions	| D-114 | `serde` (derive) is a direct dependency of `desktop/src-tauri` (Addendum K; completes D-101) | Admitted at the
+2042	11. Decisions	| D-115 | The Stockfish tag commit is the source-build fallback pin (Addendum K; supplements §8.2) | Tag `sf_19` = commi
+2043	11. Decisions	| D-116 | F-A04: initial and reset rating rows keep `k = 0` with `game_id` NULL (Addendum L; stored shape, G3) | `RATING
+2044	11. Decisions	| D-117 | F-A05: `StoreError::HasUnfinishedGames{ids: Vec<GameId>}` (Addendum L; G2) | The store keeps the atomic re-che
+2045	11. Decisions	| D-118 | F-A06: `NewPlayer.preferences_json` is kept; a timed game's clock checkpoints start at the base time; `self_pl
+2046	11. Decisions	| D-119 | F-A07: `Store::create_fresh(options)` (Addendum L; G2); **the rule is the architect's specification** | An ass
+2047	11. Decisions	| D-120 | F-A08: `store_uuid` comes from `RandomState` bytes through `uuid::Builder::from_random_bytes`, plus a distinct
+2048	11. Decisions	| D-121 | E4: `chess-app` uses enum dispatch `AppEngine{Real, Fake}`; `chess-engine` is unchanged (Addendum L; G1 or G2 
+2049	11. Decisions	| D-122 | The reading of D-109 is accepted: the probe error is the `sync_all` error on the scratch file; scratch create 
+2050	11. Decisions	| D-123 | OQ-31: Ctrl-Z is a no-op key in the full-screen TUI; no `libc`, no `raise` (Addendum L; G2 for the edge it avo
+2051	11. Decisions	| D-124 | The behaviours of store part A rework 2 are accepted as built and as worded (store SDD 3.9.1 dated note of 202
+2052	11. Decisions	| D-125 | FIND-B-06 option A, **narrowed**: the hot-journal rollback exception (store SDD 3.9.1 note 1) applies only whe
+2053	11. Decisions	| D-126 | NF-4: an empty (zero-length or schemaless) `chess.db` beside **data traces** (journal content, non-empty `back
+2054	11. Decisions	| D-127 | `Store::create_fresh` item 1 is amended: it refuses `StoreExists` only when `chess.db` has a schema or cannot 
+2055	11. Decisions	| D-128 | CH-4: no `u64` field of a journal payload, and no `seq`, above `i64::MAX`, refused in `Payload::validate()` (e
+2056	11. Decisions	| D-129 | CH-5 B: a CRC-valid frame that the decoder refuses (payload, kind or `seq`) at the tail with nothing intact af
+2057	11. Decisions	| D-130 | CH-11 B: the rebase omits the closing `Clock` when the last record of the rebased file is `GameEnd`, `Abort` o
+2058	11. Decisions	| D-131 | FIND-B-11 B: decode ignores unknown payload fields; the rebase keeps record bytes verbatim; `journal_version` 
+2059	11. Decisions	| D-132 | Part B stands as built: CH-1, 2, 3, 6, 7, 8, 10, 12 (`chess.db.tmp-bak-v<N>-<pid>`), 13 (writer-assigned seq; 
+2060	11. Decisions	| D-133 | FIND-D5-01 A: the store owns `StatsGameRow` and `StatsSide`; `chess-app` maps to `chess_domain::StatsRow`; no 
+2061	11. Decisions	| D-134 | FIND-D5-02 B: a saved variation is identified by `(game, from_ply, pgn)` (exact text equality); `save_variatio
+2062	11. Decisions	| D-135 | D2: the stored abort text is `aborted` (D2-04); the store returns rating rows ordered by `id` and the domain o
+2063	11. Decisions	| D-136 | FIND-E5 accepted: the 200 ms cancel guarantee holds only for an engine that honours `stop`; OQ-EN-004 resolved
+2064	11. Decisions	| D-137 | **Two-class trace rule (FIND-RW1-01; Addendum N; G2, amends D-126).** *Provenance traces* (content in `journal
+2065	11. Decisions	| D-138 | `analysis_used` is a **latch**: `finalize_game` stores `max(stored, request)`; the flag never goes from true t
+2066	11. Decisions	| D-139 | Terminal data is validated for **shape only**: `ended_at > 0` and a non-empty `termination`, with the existing
+2067	11. Decisions	| D-140 | Statistics and list queries order by `(started_at, id)`; `limit` means the **oldest N** by start; no "newest N
+2068	11. Decisions	| D-141 | Rebase idempotence: the rebase omits the closing `Clock` when the last record is terminal (D-130) **or** is a 
+2069	11. Decisions	| D-142 | Journal decode rules, three details: (1) CH-5 B reads the **whole dropped region**: any CRC-valid frame in it 
+2070	11. Decisions	| D-143 | Failpoint owners and a registry test (FIND-D1R-01), and the corrections of fact ST-RW-01, 02, 03 (Addendum N; 
+2071	11. Decisions	| D-144 | **`ended_at` rule (FIND-D3-01 = F2-04; Addendum N; G3).** The journal format refuses `ended_at <= 0` for `Game
+2072	11. Decisions	| D-145 | **Uncurable-batch policy (FIND-D3-02; Addendum N; G3 as a stored-value rule, observable results G2).** (1) A g
+2073	11. Decisions	| D-146 | `Start.matchup` text is the database code `hh`, `hc` or `cc` (SDD 3.5.2 CHECK), checked at encode and at decod
+2074	11. Decisions	| D-147 | `GAME.journal_seq` after `apply_records` is the **larger of the stored value and the last record's `seq`**; th
+2075	11. Decisions	| D-148 | **New public surface of part D3 (Addendum N; G2):** `Store::apply_records`, `Store::sync_backlog`, `Store::bac
+2076	11. Decisions	| D-149 | `void_game_repair_pair` is **deleted**; its `UPDATE` is inlined into `void_game` after the settled-ratings pre
+2077	11. Decisions	| D-150 | Statistics SQL: **imported games are excluded** (`g.status <> 'imported'`) in `stats_rows` and `head_to_head_r
+2078	11. Decisions	| D-151 | The dependency of the NF-2 exception on a usable `$TMPDIR` is **accepted** (FIND-F2-06): without one a killed 
+2079	11. Decisions	| D-152 | Three apply-path rules (Addendum N): (1) **D3-04:** a `Takeback` deletes the `move_eval` rows of the removed p
+2080	11. Decisions	| D-153 | **D4 acceptance lines for B-R03 and B-R05 (G1, inside `chess-store`).** B-R03: `close_final` is made crash-ide
+2081	11. Decisions	| D-158 | Set-aside moved set, rename order and traces (CR-54; amends D-119 items 5 and 7, as confirmed by D-136 and rea
+2082	11. Decisions	| D-159 | c-c draw reply and replay (CR-54; GATE-115; G2) | As the §4.4 Addendum P note. No legacy journal handling whil
+2154	11.2 Decision log	| 2026-10-28 | v1.0 amendment 2 (requirements Amendment 2 / CR-4; decided by the architect under the user's delegation, 
+2155	11.2 Decision log	| 2026-10-28 | v1.0 amendment 3 (requirements Amendment 3 / CR-5; consistency pass by the systems engineer). No decision
+2156	11.2 Decision log	| 2026-10-28 | v1.0 amendment 4 (requirements Amendment 4 / CR-6; the user's answers to the readiness check). No decisio
+2157	11.2 Decision log	| 2026-10-30 | v1.0 amendment 5 (requirements Amendment 5 / CR-7; the user's answers to the open readiness findings). No
+2164	11.2 Decision log	| 2026-11-04 | v1.0 amendment 8, addenda A and B (architect; Brian's ruling on tools). **Addendum A:** OQ-13 answered by
+2169	11.2 Decision log	| 2026-11-05 | Status-wording pass (G0, text only; architect, chess-a0r.1.44 part SA, baseline B3; no amendment number, 
+2173	11.2 Decision log	| 2026-11-09 | v1.0 amendment 8, addendum I (architect, chess-bmx, baseline B4; working tree). **Recorded from Brian Pra
+2174	11.2 Decision log	| 2026-11-09 | v1.0 amendment 8, addendum J (architect, follow-up of chess-a0r.3.2 plus chess-a0r.3.4 and the OQ-14 clos
+2179	11.2 Decision log	| 2026-12-02 | v1.0 amendment 8, addendum P (architect, CR-54, `chess-a0r.3.114.2`, baseline B16). D-158 and D-159 recor
+2181	11.2 Decision log	| 2026-12-04 | v1.0 amendment 8, dated note to D-119 and D-126 (software engineer, `chess-a0r.3.132`, finding FIND-CR54-
+2193	11.3 Door type, consequences, and revisit triggers	`GATE-008 | Subject: amendment 8, D-63 to D-73 and the stored-format batch SF-01 to SF-22 | Scores: blast 2, reversibili
+2195	11.3 Door type, consequences, and revisit triggers	`GATE-009 | Subject: amendment 8 addenda A, B and C, D-74 to D-77 | Scores: blast 1, reversibility 1, novelty 0, regulat
+2197	11.3 Door type, consequences, and revisit triggers	`GATE-010 | Subject: amendment 8 addendum D, D-78 to D-81 (and the confirmation of D-74) | Scores: blast 1, reversibilit
+2199	11.3 Door type, consequences, and revisit triggers	`GATE-011 | Subject: amendment 8 addendum E, D-82 to D-88, and the FF-3 and FF-4 wording | Scores: blast 1, reversibilit
+2203	11.3 Door type, consequences, and revisit triggers	`GATE-013 | Subject: amendment 8 addendum H, D-90 to D-95 (recording of decisions already made by Brian Prascher on 2026
+2293	11.3 Door type, consequences, and revisit triggers	| D-83 | Two-way before release; recovery behaviour after; rated G2 by Brian (two data-directory names, Addendum F) | Tw
+2353	11.3 Door type, consequences, and revisit triggers	| D-143 | Two-way (test-support names) | Names are stable once listed | A name moves owner | Rename with a dated note |
+2354	11.3 Door type, consequences, and revisit triggers	| D-144 | **One-way at the first release** (range rule of a stored format; a later fix needs a `journal_version` bump an
+2364	11.3 Door type, consequences, and revisit triggers	| D-158 | Order two-way; the provenance addition becomes **one-way at the first release**, as D-137's classification doe
+2367	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	### 11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda
+2369	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Status.** Written by the architect (author) on 2026-11-04. Brian Prascher dispositioned the Board findings at G-1 on 2
+2386	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G1, desk review by the system-architect | D-65 part 2 (durable prefix), D-66, SF-06, SF-22, D-72 BP-011 and BP-012 (Bo
+2390	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| FOR BRIAN (G2), CONFIRMED 2026-11-04 (beads chess-a0r.1.19) | D-74 (Addendum A): `GameContextProvider` answers OQ-13. 
+2391	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G2, approved by Brian's delegation to the architect, 2026-11-04 | D-75 (Addendum A): the ECO table and `eco::lookup` s
+2392	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| FOR BRIAN (G2), APPROVED 2026-11-04 | D-76 (Addendum B): no nightly toolchain ever; `cargo-llvm-cov` 0.9.1 admitted; `
+2393	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G2, ruled by the architect under Brian's delegation, 2026-11-04; **RATIFIED by Brian Prascher, 2026-11-04, option A (O
+2394	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G2, ruled by the architect under Brian's delegation, 2026-11-04; **RATIFIED by Brian Prascher, 2026-11-04 (beads chess
+2395	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G1, ruled by the architect under Brian's delegation, 2026-11-04; **RATIFIED by Brian Prascher, 2026-11-04 (beads chess
+2396	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G0 text, Brian's decision as relayed, 2026-11-04 | D-81 (Addendum D): `cargo-nextest` not adopted for now | None pendi
+2397	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G1, ruled by the architect, 2026-11-04 (Addendum E; not reviewed); **D-83 is G2 and approved by Brian, 2026-11-04 (Add
+2403	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G1, **RULED by Brian Prascher, 2026-11-05 (OQ-APP-015, option B, beads chess-a0r.1.53)**; content rules authored by th
+2404	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G3/G2/G1, **DECIDED by Brian Prascher, 2026-11-09 (G-3 passed with conditions; tracker chess-b9j, chess-9mm, chess-7m5
+2405	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G3/G1, **DECIDED by Brian Prascher, 2026-11-09 (typed in the session, relayed by the coordinator; follow-up to the row
+2406	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G2, **DECIDED by Brian Prascher, 2026-11-09 (relayed by the coordinator, no verbatim quote; the dependency rulings of 
+2407	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| G3/G2, **DECIDED by Brian Prascher, 2026-11-09 (genuine user message relayed by the coordinator, bead chess-a0r.3.34)*
+2409	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.2 Stored-format batch (Amendment 8): SF-01 to SF-22
+2415	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| SF-01 | `GameEnd` finalize time totals (BP-001; flag 1; D-63) | `GameEnd` payload adds `white_time_used_ms`, `black_ti
+2417	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| SF-03 | Version marker in `content_hash` (BP-007; D-68) | `sha256:v1:<64 lowercase hex>`. `v1` versions `canonical_for
+2420	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| SF-06 | `journal_seq` of a voided game; DB effect of `Voided` (BP-009; D-69) | After `Voided` is appended and synced, 
+2430	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| SF-16 | `Start.started_at` against the record's `wall_ms` (BP-010 (10)) | **Decided by Brian, 2026-11-04, as recommend
+2463	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	approval by Brian Prascher on 2026-11-04 (recorded in beads chess-a0r.1.14). The systems engineer logs the text below as
+2465	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Draft requirements Decision Log entry:* "2026-11-04. Brian Prascher (G-1) dispositioned the independent Board pass of O
+2467	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Draft RELEASE_NOTES.md entry:* "Architecture Amendment 8 (2026-11-04), approved by Brian Prascher on 2026-11-04, carrie
+2473	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| SDD | Sections to align with Amendment 8 |
+2475	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| `SDD-chess-store.md` | DDL of `game` (lines about 287 to 314): `custom_start`, the CHECKs of SF-02, SF-17 to SF-20, uu
+2481	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| Addendum D (D-78 to D-80) | See §11.4.12, "SDD edit list", per ruling: file, section, edit, tier and test ids (nothing
+2485	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	FF-3 (§9): its second property also covers the three time totals and `Voided.ended_at`; add a test that finalizes a game
+2489	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	- **Not decided here:** the G-4 change request, and `cargo-insta` (not admitted, not decided). `cargo-nextest` is not ad
+2491	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	- **Beyond or short of the dispositions:** the architect classified D-67 and D-72 (BP-013) as G2, one tier above the Boa
+2495	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.8 Addendum A (architect, 2026-11-04): OQ-13 and the ECO placement (D-74, D-75)
+2499	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**OQ-13, where `EngineGateway` gets the game state it checks (D-74; proposed here, CONFIRMED by Brian as a G2 decision o
+2517	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.9 Addendum B (Brian Prascher, 2026-11-04): toolchain and test tools (D-76)
+2528	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| `cargo-nextest` | **Not adopted for now (D-81, Addendum D, 2026-11-04)**; plain `cargo test` | The installed `cargo-ne
+2546	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| P6 | lookup §6 | `cargo-nextest`: **not adopted for now (D-81, Addendum D, 2026-11-04)**; tests run with plain `cargo 
+2558	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.11 Addendum C (Brian, 2026-11-04): OQ-24 and OQ-25 (D-77)
+2566	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.12 Addendum D (architect under Brian's delegation, 2026-11-04): D-74 confirmed, three SDD findings ruled, next
+2568	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Update, Addendum E (2026-11-04, beads chess-a0r.1.30): **D-79 and D-80 were ratified by Brian Prascher on 2026-11-04.**
+2572	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**(a) D-74 is CONFIRMED.** Brian confirmed D-74 (`GameContextProvider`) as a G2 decision on 2026-11-04 (beads chess-a0r.
+2578	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| D-78 | No text change. One reading to confirm: DAT-3 ("time spent by each Player; excludes time the app was closed/pau
+2653	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| 78-6 | `design/SDD-chess-store.md` section 7 XC table (about 1064 to 1067) | XC-ST-A8-1: both reads stay, the app uses
+2682	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	5. **Info.** ASM-10 (do untimed games measure `think_ms`) now also gates D-78; it stays open. *(Closed by Addendum E, 20
+2689	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.13 Addendum E (architect, 2026-11-04): answers to the OQ-16 desk reviews, ratifications recorded (D-82 to D-88
+2691	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Provenance, plainly.** Work order chess-a0r.1.31 (CR-3 task T-A, baseline B3). Inputs: the two OQ-16 desk reviews of 2
+2695	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	- **D-78: ruled under delegation, not ratified, awaiting Brian's choice** *(Update, Addendum F: ratified by Brian on 202
+2703	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| F-02 (chess-a0r.1.22) | One-stamp invariant, start order, row-without-journal path, FF-3 precondition and restore test
+2705	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| M-2 (chess-a0r.1.25) | ASM-10 closed with evidence; XC-DOM-A8-1 and XC-APP-A8-3 re-labelled "applied, awaiting Brian's
+2707	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| F-11 | FF-4 fails for an imported game with a standard `FEN` tag; canonical form decision | OQ-27 | **G3** | ~~Stop it
+2720	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Stop items for Brian (nothing applied beyond the text-only part).** *(Update, Addendum F, 2026-11-04: Brian decided op
+2726	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	- **`DurabilityUnsupported`, exit class 3 (Brian, G3).** CLI: a row in the exit table of §5 (class 3, store error), the 
+2729	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	- **D-71's front-end behaviour** (show the path, the reason, the way out; desktop in-window screen, Addendum F) is in §5
+2736	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Drafted text for the systems engineer (not entered in `docs/requirements.md` or `RELEASE_NOTES.md`).** *(Update, Adden
+2738	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Draft requirements Decision Log entry:* "2026-11-04. Brian Prascher (G2/G3 approver, beads chess-a0r.1.30) ruled on thr
+2740	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Draft RELEASE_NOTES.md entry:* "Architecture Addendum E (2026-11-04). Records Brian Prascher's rulings of 2026-11-04: D
+2744	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	2. **Minor.** D-83 adds two names to the data directory (`.jnl.rebase`, `damaged/<uuid>.<k>.jnl`). They are file names, 
+2750	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Mermaid and consistency checks.** `[RAN node ~/.claude/skills/architecture-governance/scripts/validate-mermaid.mjs]` a
+2752	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.14 Addendum F (architect, 2026-11-04): Brian's decisions applied, re-review findings fixed in text
+2754	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Provenance, plainly.** Work order chess-a0r.1.41 (CR-3 closing pass T-D2, baseline B3 plus the working tree). Inputs: 
+2794	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.15 Addendum G (architect, 2026-11-05): OQ-APP-015 ruled, D-89 recorded
+2824	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Architecture text changed by this addendum.** The header list (Addendum G bullet), §4.8 (backpressure paragraph), §5.1
+2826	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Wording that the architect did not change, for other owners.** (a) The header paragraph of 2026-11-04 (line 21) says w
+2829	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.16 Addendum H (architect, 2026-11-09): Brian's decisions of 2026-11-09 recorded, stale `pgn-reader` mentions c
+2842	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Stale `pgn-reader` mentions.** Corrected by a dated note, with the original text left as history: the §3.2 diagram box
+2848	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Architecture text changed by this addendum.** The header list (Addendum H bullet), notes in §3.2, §3.3, §3.4 and §5.7,
+2855	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.17 Addendum I (architect, 2026-11-09): Brian's follow-up decisions recorded (D-96 to D-100)
+2857	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Provenance.** Work order chess-bmx, baseline B4. Authority: Brian Prascher's decisions typed in the session on 2026-11
+2867	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| (5) Six decision beads cited as a group | none | Cited as a group in Addendum I and the amendment file | this section 
+2869	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**§4.4 and §4.5: G2 or not?** Read: the clock row of the §4.4 table says what a mode allows when a game is set up, and "
+2873	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Superseded statements (history left as written).** Addendum H "What is not decided here" (1) and (3) (OQ-29, the byte-
+2875	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Architecture text changed by this addendum.** The header list (Addendum I bullet), notes in §4.4 and §4.5, §11 (D-96 t
+2880	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.18 Addendum J (architect, 2026-11-09): dependency rulings recorded, OQ-14 closed, ASM-3 evidence entered as a 
+2908	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	FIND-OQ14-001 (replace the "Deferred" row and close OQ-14) is applied as the §3.4 dated note and the §14 row. FIND-OQ14-
+2910	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**SDD text edits needed.** G0 = wording and status of a decision already made, no design content; G1 = inside one crate,
+2914	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| store | §3.4 "File locking" row, the paragraph after the dependency table, FIND-ST-10 and OQ-ST-004: the spike answer 
+2915	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| store | §3.4 `crc32fast` row: check value verified, `uuid` `v5` compiled, versions (P11) | G0 | **Entered** (dated not
+2916	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| store | ASM-ST-4: spike facts (`sync_all` is `F_FULLFSYNC` on Apple, `ENODEV` observed on a non-regular file) | G0 | *
+2919	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| app | §4.4: accepted crates, versions, features; `tracing-appender` dropped; `getrandom` and `base64` named; OQ-APP-00
+2921	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| engine | DD-EN-015, 3.10.12 "Value", OQ-EN-001: the observed range and the proposal (number not repeated in the SDD) |
+2930	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Superseded statements (history left as written).** The §3.4 "Deferred (spike first)" paragraph, the sentence in §4.6 t
+2932	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Architecture text changed by this addendum.** The header list (Addendum J bullet), the §3.3 `chess-cli` row (note), §3
+2937	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.19 Addendum K (architect, 2026-11-09): store completion decisions recorded, `PINNED_UCI_ELO_RANGE` final (D-10
+2944	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| (2) F-A02: replace the backup for v1, record the revisit | D-108 | store SDD 3.11.8 (dated note), OQ-ST-006, CT-ST-090
+2945	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| (3) D-71 wording: any probe error | D-109 | store SDD 3.9.1, ASM-ST-4, CT-ST-085 (dated notes) |
+2946	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| (3) D-83 `hard_link` and `remove_file`, new crash state | D-110 | store SDD 3.11.3 (dated note), CT-ST-088, CT-ST-089 
+2947	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| (3) `unsafe_code` forbid (chess-me6) | D-111 | store SDD 3.8 (dated note) |
+2948	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| (3) `PINNED_UCI_ELO_RANGE = 1320..=3190` | D-112 | §4.6, §8.2, §14 ASM-3, engine SDD 3.10.12 and OQ-EN-001 (dated note
+2950	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| (3) `serde` for desktop-tauri | D-114 | SDD-desktop-tauri §3.4 (dated note) |
+2973	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| store | 3.11.8 dated note (D-108 algorithm, crash windows, revisit), 3.9.1 and ASM-ST-4 (D-109), 3.11.3 (D-110 sequenc
+2974	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| engine | 3.10.12 "Value" and OQ-EN-001: the value is final; the `pinned.rs` doc comment is for the software engineer |
+2975	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| desktop-tauri | §3.4 `serde` row: direct dependency (D-114) | G0 | **Entered** (dated note) |
+2979	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Architecture text changed by this addendum.** The header list (Addendum K bullet), §4.6 (one dated bullet), §8.2 (one 
+2984	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.20 Addendum L (architect, 2026-11-11): OQ-34 and E4 decided, accepted-as-is items recorded, `Store::create_fre
+2990	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| F-A04 option A | D-116 | store SDD 3.9.1 (dated note 2026-11-11) |
+2991	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| F-A05 option A | D-117 | store SDD 3.8 error table (the note adds the row text), app SDD (dated note) |
+2992	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| F-A06 option A (a, b, c) | D-118 | store SDD 3.9.1 (dated note) |
+2993	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| F-A07 option A, rule by the architect | D-119 | this section; store SDD 3.5.1 and 3.9.1 (dated notes) |
+2994	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| F-A08 option A | D-120 | store SDD 3.9.1 (dated note) |
+2995	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| E4 `AppEngine` | D-121 | app SDD DD-APP-17 (dated note) |
+2996	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| D-109 reading accepted | D-122 | store SDD 3.9.1 (dated note) |
+2998	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| store rework 2 behaviours accepted (3.9.1 notes 1 to 10) | D-124 | store SDD 3.9.1 (dated note) |
+3011	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	5. **What is set aside** (moved by `rename`, same file system, no copy, names and modes kept; an entry that is absent is
+3013	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	7. **Order and crash behaviour.** The data directory is synced (`F_FULLFSYNC`) after the last rename, and so is the new 
+3030	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| store | dated note in 3.9.1 (F-A04 to F-A08, D-122, D-124, the create_fresh rule, OQ-34 closed); dated notes in 3.5.1 
+3031	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| app | dated note at DD-APP-17 (`AppEngine`, D-121); dated note in section 11 (F-A05 mapping, `create_fresh`, F-A06 `pr
+3036	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Architecture text changed by this addendum.** The header list (Addendum L bullet), §11 (D-116 to D-124), §11.2 (log ro
+3040	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Dated note 2026-11-13 (architect; G0 text; baseline B6; **recommendations only, nothing decided or approved**; no D- nu
+3043	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.21 Addendum M (architect, 2026-11-22): store part B and D2/D5 decisions recorded, NF-4 reversed, `create_fresh
+3049	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| FIND-B-06 option A, narrowed | D-125 | store SDD 3.9.1 note 1 (dated note); specs section 1 |
+3050	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| NF-4: refuse and offer `create_fresh` | D-126 (supersedes D-124 item 6 and the NF-4 sentence of Addendum L) | store SD
+3085	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| store | dated notes in 3.7.2 (variation key, `StatsGameRow`, D2 naming and ordering), 3.9.1 (narrowed exception, NF-4,
+3086	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| app | dated notes at IFR-APP-02 (`VoidSpec.game`), the statistics mapping, DD-APP-12 (variation key, for chess-a0r.3.1
+3089	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Architecture text changed by this addendum.** The header list (Addendum M bullet), §11 (D-125 to D-136), §11.2 (log ro
+3091	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Dated note 2026-11-22 (Architect stance; baseline B6; bead chess-a0r.3.50; **proposals for Brian, not decisions, not re
+3094	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.22 Addendum N (architect, 2026-11-24): Brian's rulings on the store rework findings and on part D3 recorded (D
+3096	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Dated pointer 2026-12-02 (document review F-05):* D-137's provenance traces are amended by D-158 (§11.4.24), which adds
+3098	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Provenance.** Follow-up of chess-a0r.3.52 (rulings of 2026-11-23, task .3.51) and chess-a0r.3.56 (rulings of 2026-11-2
+3103	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| `analysis_used` latch; terminal data shape only | D-138, D-139 | store SDD 3.11.4 (dated note); app SDD 11.5 (abort ru
+3104	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| Stats order, no variation index | D-140 | store SDD 3.7.2 (dated note) |
+3105	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| Rebase idempotence; CH-5 as built; JSON-object payloads; clock text | D-141, D-142 | store SDD 3.11.1 to 3.11.3 (dated
+3107	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| 2026-11-24 `ended_at` rule | D-144 | store SDD 3.11.1 (dated note); app SDD 11.5 |
+3108	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| Uncurable-batch policy | D-145 | store SDD 3.12 (row "Uncurable batch", dated note); app SDD 11.5 |
+3110	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| `journal_seq` rule | D-147 | store SDD 3.7.2 and 3.11.4 (wording amended by dated note) |
+3124	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Reversibility (see §11.3).** The stored-format rules (D-141, D-142, D-144, D-146, and the `analysis_used` and `move_ev
+3145	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Dated note 2026-11-24 (architect, built behaviour of part D3 against D-145, D-148 and D-152; baseline B6; G2 text for t
+3173	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| store | dated notes in 3.7.2, 3.9.1 (notes 29 to 31), 3.11.1 to 3.11.4, 3.11.9, 3.12, section 4 (failpoint owners); ch
+3174	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| app | dated notes in 11.5 (clock floor, parked game, evaluations after a takeback, resume and import pass the whole jo
+3178	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Architecture text changed by this addendum.** The header list (Addendum N bullet), §11 (D-137 to D-153), §11.2 (log ro
+3180	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.23 Addendum O (architect, 2026-12-01): D-127 confirmation recorded (CR-43)
+3182	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Authority and status.** Brian Prascher confirmed D-127 (Option B) and approved CR-43 Option A on 2026-12-01; the decis
+3188	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**History and scope.** Addendum L (D-119) and Addendum M (D-127 architect reading) are retained as dated history. Only t
+3191	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	*Dated note 2026-11-25 (architect, baseline B6; **PROPOSED, not decided, not reviewed by the Review Board stance, not ap
+3193	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	#### 11.4.24 Addendum P (architect, 2026-12-02): set-aside order and c-c draw reply recorded (CR-54)
+3222	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	| Restore | `[OBS]` `Job::run` reads `store.id` after the live-process check and before it verifies or stages anything; 
+3229	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Dated amendment 2026-12-03: restore after an interrupted set-aside (`chess-a0r.3.135`).** Brian Prascher, 2026-12-03, 
+3242	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Dated note 2026-12-04: zero-length `chess.db` beside a non-empty `-wal` (ruling A for FIND-CR54-REV-01, `chess-a0r.3.1
+3253	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Dated note 2026-12-04 to the table above (`chess-a0r.3.143.1`, `.3.143.2`; additive).** "Does not open" means that SQL
+3255	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Dated note 2026-12-04: accepted known limitation.** Brian Prascher, 2026-12-04, reply "B", relayed (`chess-a0r.3.143.2
+3257	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Dated note 2026-12-04: `Store::open` and a symlinked empty database (qualification; finding RV-1 of `docs/engineering/
+3259	11.4 Amendment 8: stored-format batch, items for Brian, drafted logging text (APPROVED by Brian, 2026-11-04; addenda A to D)	**Dated note 2026-12-04: a symlinked empty database is never given to SQLite (`chess-a0r.3.143.3`).** G2 passed: Brian P
+3300	13. Next steps	6. Amendment 2 (2026-10-28): the systems engineer reviewed §10.4 and the items marked **SE note** and **proposed** (amen
+3302	13. Next steps	7. Amendment 7 (2026-10-31): before the first store code, the stored-format batch of §7.2 and §7.6 is the starting schem
+3303	13. Next steps	8. Amendment 8 (2026-11-04, approved by Brian on 2026-11-04): the SDD alignment (chess-a0r.1.8, see §11.4.5 and §11.4.10
+3304	13. Next steps	9. Addendum J (2026-11-09): the dependency rulings are recorded (D-101 to D-107). Before the first `chess-store` entry: 
+3305	13. Next steps	10. Addendum K (2026-11-09): the store operations without an owner get tasks D1 to D5 (engineering/store-completion-allo
+3313	14. Assumptions and open items	| ASM-3 | Assumption (narrowed 2026-10-27) | About the pinned Stockfish 19 (`sf_19`), two facts not verified because the
+3319	14. Assumptions and open items	| ASM-9 | Assumption (added 2026-11-04, Amendment 8, approved text; the assumption itself was open then; **CLOSED 2026-1
+3320	14. Assumptions and open items	| ASM-10 | Assumption (added 2026-11-04, Amendment 8, approved text). **CLOSED 2026-11-04 (Addendum E, chess-a0r.1.31; e
+3321	14. Assumptions and open items	| ASM-11 | Assumption (added 2026-11-04, Amendment 8, approved text; the assumption itself is still open) | `fcntl(F_FUL
+3329	14. Assumptions and open items	| OQ-8 | Resolved 2026-10-27 | Reset with an unfinished game. *Baseline rule (superseded): the reset was refused.* User 
+3333	14. Assumptions and open items	| OQ-12 | Resolved 2026-10-28 | What a restore cannot recover: a game that finished after the backup and involves a Play
+3334	14. Assumptions and open items	| OQ-13 | **Closed 2026-11-04** (added 2026-10-31; ruling D-74, Addendum A, **CONFIRMED by Brian as a G2 decision**, bea
+3335	14. Assumptions and open items	| OQ-14 | Check (added 2026-10-31) | Whether the standard library provides `flock` and a full sync on macOS well enough 
+3337	14. Assumptions and open items	| OQ-16 | **Closed 2026-11-04, closed by Brian Prascher, 2026-11-04** ("D-83: Confirmed. Pass G-2 and close OQ-16."; bea
+3338	14. Assumptions and open items	| OQ-17 | Check (added 2026-10-31) | Version, licence and CVE lookups for every dependency admitted in §3.4 (all `[UNV]`
+3340	14. Assumptions and open items	| OQ-19 | Open (added 2026-10-31) | The archive import limit through a frame is about 24 MiB, `ESTIMATE`, confirmed by t
+3341	14. Assumptions and open items	| OQ-20 | **Closed 2026-11-04** (decided by Brian Prascher at G-1; text approved by him, 2026-11-04). Original question 
+3343	14. Assumptions and open items	| OQ-22 | **Closed 2026-11-05 (status wording, G0):** outcomes applied, and the condition below was met when OQ-16 close
+3348	14. Assumptions and open items	| OQ-24 | **Closed 2026-11-04** (added 2026-11-04, Amendment 8; from Board BP-015; not decided in that approval; **ruled
+3349	14. Assumptions and open items	| OQ-25 | **Closed 2026-11-04** (added 2026-11-04, Amendment 8; raised by the Board's verdict; not decided in that appro
+3350	14. Assumptions and open items	| OQ-26 | **CLOSED 2026-11-04: decided by Brian Prascher, option A (G2; Addendum F; CR-12 item 2)** (added 2026-11-04, A
+3351	14. Assumptions and open items	| OQ-27 | **CLOSED 2026-11-04: decided by Brian Prascher, option A (G3; Addendum F; CR-12 item 3)** (added 2026-11-04, A
+3352	14. Assumptions and open items	| OQ-28 | **CLOSED 2026-11-04: decided by Brian Prascher, option A (G2; Addendum F; CR-12 item 1)** (added 2026-11-04, A
+3353	14. Assumptions and open items	| OQ-29 | **Closed 2026-11-09 by D-96 (Brian Prascher, option B, per payload; Addendum I).** *Was:* Open question (added
+3354	14. Assumptions and open items	| OQ-30 | Open (added 2026-11-09, Addendum J) | The licence of the Stockfish 19 network file and the GPL reading: no lic
+3355	14. Assumptions and open items	| OQ-31 | Check (added 2026-11-09, Addendum J) | Whether the CLI's raise of `SIGTSTP` (terminal hygiene, §6.1) and a sto
+3356	14. Assumptions and open items	| OQ-32 | Check (added 2026-11-09, Addendum J) | What Stockfish 19 does with `UCI_Elo` outside 1320 to 3190 (clamp, igno
+3357	14. Assumptions and open items	| OQ-33 | Open (added 2026-11-09, Addendum J) | The F7 fallback "agreed in advance" (D-105): the relayed ruling does not
+3358	14. Assumptions and open items	| OQ-34 | Open (added 2026-11-09, Addendum K; bead chess-a0r.3.36) | Five store items from the part A evidence that Bria
+3373	14. Assumptions and open items	| Q-A10 | Aborted Strict game in W/L/D? | **Superseded:** human games have no abort; a resignation counts in Elo and W/L
+3374	14. Assumptions and open items	| Q-A11 | Terminal bell for sound? | **Superseded:** no sound in v1 | §6.2 |
+3383	14. Assumptions and open items	| Q-A20 | Do you approve Amendment 8 (D-63 to D-73, the stored-format batch SF-01 to SF-22, GATE-008) and make the six c

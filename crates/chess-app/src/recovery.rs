@@ -83,14 +83,11 @@ impl CoreRecovery {
         &self,
         confirmed: ConfirmedRestore,
         backup: PathBuf,
-        process_kind: &str,
-        build_version: &str,
+        mut options: StoreOptions,
     ) -> Result<(RestoreReport, OpenedStore), StoreError> {
         let report = self.restore_backup(confirmed, backup).await?;
-        let opened = Store::open(
-            StoreOptions::new(self.data_dir.clone()).with_process(process_kind, build_version),
-        )
-        .await?;
+        options.data_dir = self.data_dir.clone();
+        let opened = Store::open(options).await?;
         Ok((report, opened))
     }
 }
@@ -180,6 +177,7 @@ mod tests {
             .expect("preserve the store identity for restore");
         fs::write(recovery_dir.db_path(), b"corrupt store bytes")
             .expect("write corrupt database to recover");
+        let options = StoreOptions::new(recovery_dir.clone()).with_process("cli", "test-build");
         let recovery = CoreRecovery::from_store_error(recovery_dir, &StoreError::Corrupt)
             .expect("corrupt store enters recovery mode");
 
@@ -187,8 +185,7 @@ mod tests {
             .restore_and_open_store(
                 CoreRecovery::confirm_restore(true).expect("confirmed restore"),
                 backup,
-                "cli",
-                "test-build",
+                options,
             )
             .await
             .expect("restore then reopen the database");

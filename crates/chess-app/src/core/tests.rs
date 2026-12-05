@@ -15,6 +15,7 @@ use chess_store::{DataDir, GameAnalysis, GameRecord, MoveEvalRow, MoveRow, NewPl
 use tempfile::TempDir;
 
 use crate::analysis::worker::TokioClock;
+use crate::protocol::{FrontEndSession, Query, QueryFailure, Reply};
 use crate::setup::{GameSetupService, StartOutcome};
 
 const WALL: i64 = 1_700_000_000_000;
@@ -348,10 +349,10 @@ async fn live_game(
         panic!("a new game")
     };
     let _: Stamp = prepared.stamp;
-    let admitted = core.admit(CommandClass::Ordinary).await.expect("admitted");
-    core.sessions(&admitted)
+    core.admit_sessions()
         .await
         .expect("running")
+        .registry()
         .create_session(prepared)
         .expect("session")
 }
@@ -410,6 +411,59 @@ async fn readiness_needs_no_engine() {
     assert_eq!(probe.engine_requests.load(Ordering::SeqCst), 0);
     assert!(probe.engine.calls().is_empty());
     core.shutdown(SOON).await;
+}
+
+#[tokio::test]
+async fn private_legal_moves_query_checks_admission_and_returns_uci_and_san() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    let core = Arc::new(open(&directory, &probe).await);
+    let client = FrontEndSession::new(Arc::clone(&core));
+    let legal_moves = || Query::LegalMoves {
+        fen: chess_rules::Position::standard().to_fen().to_string(),
+    };
+
+    let Reply::LegalMoves { moves } = client.query(legal_moves()).await.unwrap();
+    assert_eq!(moves.len(), 20);
+    assert!(moves.iter().any(|mv| mv.uci == "e2e4" && mv.san == "e4"));
+    assert_eq!(
+        client
+            .query(Query::LegalMoves {
+                fen: "not a FEN".to_owned(),
+            })
+            .await,
+        Err(QueryFailure::InvalidFen)
+    );
+    assert_eq!(probe.engine_requests.load(Ordering::SeqCst), 0);
+
+    let admitted = core.admit(CommandClass::Ordinary).await.unwrap();
+    let mut phases = core.watch_phase();
+    let stopping = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.shutdown(SOON).await }
+    });
+    phases
+        .wait_for(|phase| *phase == Phase::ShuttingDown)
+        .await
+        .unwrap();
+    assert_eq!(
+        client.query(legal_moves()).await,
+        Err(QueryFailure::ShuttingDown)
+    );
+    drop(admitted);
+    stopping.await.unwrap();
+    assert_eq!(
+        client.query(legal_moves()).await,
+        Err(QueryFailure::CoreClosed)
+    );
+
+    std::fs::remove_file(DataDir::new(directory.path().join("data")).db_path()).unwrap();
+    let recovery = Arc::new(open(&directory, &probe).await);
+    let client = FrontEndSession::new(Arc::clone(&recovery));
+    assert_eq!(
+        client.query(legal_moves()).await,
+        Err(QueryFailure::StoreMissing)
+    );
+    recovery.shutdown(SOON).await;
 }
 
 #[tokio::test]
@@ -515,7 +569,34 @@ async fn a_corrupt_store_stays_in_recovery_until_a_restore_succeeds() {
     assert_eq!(core.phase(), corrupt);
     core.restore_backup(true, backup).await.expect("restore");
     assert_eq!(core.phase(), Phase::Ready);
+    assert!(probe.store_held(), "the reopened Store uses the Host clock");
     core.shutdown(SOON).await;
+    assert!(!probe.store_held());
+}
+
+#[tokio::test]
+async fn clr_02_registry_access_drains_before_shutdown_releases_the_store() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    let core = Arc::new(open(&directory, &probe).await);
+    let admitted = core.admit_sessions().await.expect("running");
+    let mut phases = core.watch_phase();
+    let stopping = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.shutdown(SOON).await }
+    });
+    phases
+        .wait_for(|phase| *phase == Phase::ShuttingDown)
+        .await
+        .unwrap();
+
+    assert!(matches!(core.admit_sessions().await, Err(Refused::Closing)));
+    assert!(!stopping.is_finished());
+    assert!(probe.store_held());
+    drop(admitted);
+
+    stopping.await.unwrap();
+    assert_eq!(core.phase(), Phase::Closed);
+    assert!(!probe.store_held());
 }
 
 #[tokio::test]

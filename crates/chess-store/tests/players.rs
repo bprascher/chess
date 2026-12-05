@@ -523,6 +523,43 @@ fn roster(first: u128, seed: u32) -> Vec<chess_store::NewComputer> {
 }
 
 #[test]
+fn find_184_01_an_empty_roster_batch_does_not_write() {
+    let (d, s) = store();
+    let mut conn = raw(d.path());
+    let row_counts = |conn: &rusqlite::Connection| -> (i64, i64, i64) {
+        conn.query_row(
+            "SELECT (SELECT count(*) FROM player),
+                    (SELECT count(*) FROM computer_profile),
+                    (SELECT count(*) FROM rating_history)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap()
+    };
+
+    assert!(!block_on(s.insert_roster_if_none(Vec::new())).unwrap());
+    assert_eq!(row_counts(&conn), (0, 0, 0));
+
+    // An empty batch needs no writer transaction, even with the SQLite write lock held.
+    let lock = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    assert!(!block_on(s.insert_roster_if_none(Vec::new())).unwrap());
+    drop(lock);
+
+    assert!(block_on(s.insert_roster_if_none(roster(10, 1))).unwrap());
+    let before = block_on(s.list_players(None, true)).unwrap();
+    let before_counts = row_counts(&conn);
+    let lock = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    assert!(!block_on(s.insert_roster_if_none(Vec::new())).unwrap());
+    drop(lock);
+    assert_eq!(block_on(s.list_players(None, true)).unwrap(), before);
+    assert_eq!(row_counts(&conn), before_counts);
+}
+
+#[test]
 fn ut_st_094_the_roster_is_inserted_only_when_no_computer_player_exists() {
     let (_d, s) = store();
     block_on(s.register_player(human(1, "Hana"))).unwrap();
