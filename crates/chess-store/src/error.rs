@@ -459,7 +459,7 @@ mod tests {
             StoreError::Unavailable { .. } => Code("StoreUnavailable"),
             StoreError::Corrupt => Code("StoreCorrupt"),
             StoreError::Missing => Code("StoreMissing"),
-            StoreError::StoreExists => Gap("StoreExists"),
+            StoreError::StoreExists => Code("Internal{id}"),
             StoreError::SchemaTooNew { .. } => Code("SchemaTooNew"),
             StoreError::BackupFailed { .. } => Code("BackupFailed"),
             StoreError::SlotTaken { .. } => Code("UnfinishedGameExists"),
@@ -626,7 +626,6 @@ mod tests {
                 "Internal",
                 "JournalGap",
                 "NotOwner",
-                "StoreExists",
                 "VariationTooLarge"
             ],
             "the variants that the SDD 3.8 table does not list"

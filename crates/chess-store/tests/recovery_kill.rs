@@ -41,8 +41,8 @@ use chess_store::journal::{RecoveryOutcome, fold, scan_file};
 use common::child::{self, Spawned};
 use common::{block_on, gid, jb, options};
 use d4_support::{
-    corrupt_record, damaged_files, done_path, dump, game_end, journal_tree, jpath, rebase_path,
-    start, world, write_journal,
+    assert_only_backup, corrupt_record, damaged_files, done_path, dump, game_end, journal_tree,
+    jpath, pre_terminal_backup, rebase_path, start, world, write_journal,
 };
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -384,6 +384,7 @@ fn ct_st_009_a_kill_between_the_game_end_and_the_finalize_commit_finalizes_once(
         let (dir, s) = world();
         start(&s, 1);
         drop(s);
+        let backup = pre_terminal_backup(dir.path());
         let before = elo_sum(dir.path());
         kill_at(
             "finalize",
@@ -416,12 +417,14 @@ fn ct_st_009_a_kill_between_the_game_end_and_the_finalize_commit_finalizes_once(
         );
         assert_eq!(elo_sum(dir.path()), settled);
         assert!(done_path(dir.path(), 1).exists());
+        assert_only_backup(dir.path(), &backup);
         drop(opened);
 
         // After the commit: the rating is settled once and the restart does not settle it again.
         let (dir, s) = world();
         start(&s, 1);
         drop(s);
+        let backup = pre_terminal_backup(dir.path());
         kill_at(
             "finalize",
             dir.path(),
@@ -443,6 +446,7 @@ fn ct_st_009_a_kill_between_the_game_end_and_the_finalize_commit_finalizes_once(
             "round {round}: settled once"
         );
         assert!(done_path(dir.path(), 1).exists() && !jpath(dir.path(), 1).exists());
+        assert_only_backup(dir.path(), &backup);
     }
 }
 
@@ -454,6 +458,7 @@ fn b_r03_a_kill_between_the_link_and_the_removal_is_repaired_at_startup() {
         let (dir, s) = world();
         start(&s, 1);
         drop(s);
+        let backup = pre_terminal_backup(dir.path());
         kill_at(
             "close",
             dir.path(),
@@ -480,6 +485,7 @@ fn b_r03_a_kill_between_the_link_and_the_removal_is_repaired_at_startup() {
         assert!(opened.report.recovery.games.is_empty());
         assert_eq!(tree, journal_tree(dir.path()));
         assert_eq!(status(&opened.store, 1), GameStatus::Completed);
+        assert_only_backup(dir.path(), &backup);
     }
 }
 

@@ -1,6 +1,7 @@
 //! CT-ST-016, extended by D-158 (CR-54; design delta section 10, items 5 to 8 and 7a, 7b):
 //! `create_fresh` interrupted at every boundary of the set-aside, by an injected error and by a
-//! process kill, with `chess.db` absent, empty and schemaless.
+//! process kill, with `chess.db` absent, empty, schemaless and zero-length beside a non-empty
+//! `-wal` (ruling A for FIND-CR54-REV-01, G2 2026-12-03; its cases T-2 and T-3).
 //!
 //! At each interrupted state:
 //! - while something that marks the earlier store as lost is left, `Store::open` answers
@@ -22,16 +23,17 @@
 
 mod common;
 
-use std::collections::BTreeMap;
-use std::fs;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File, TryLockError};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chess_domain::{Matchup, Mode};
 use chess_store::fault::FaultPlan;
 use chess_store::{
     DataDir, GameImport, ImportPlan, Merge, PlayerImport, RestoreService, SetAside, Store,
-    StoreError, StoreId,
+    StoreError, StoreId, UnavailableCause,
 };
 use common::world::{self, append, build_world};
 use common::{block_on, child, gid, human, new_game, open_in, options, pid, raw, try_open};
@@ -55,6 +57,8 @@ enum Db {
     Absent,
     Empty,
     Schemaless,
+    /// Zero-length `chess.db` beside a `-wal` that holds committed frames.
+    ZeroWal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +114,11 @@ fn set_database(root: &Path, db: Db) {
             conn.execute_batch("CREATE TABLE t (v TEXT); DROP TABLE t;")
                 .unwrap();
         }
+        Db::ZeroWal => {
+            fs::write(path, []).unwrap();
+            let (_, wal) = common::wal::real_wal_pair();
+            fs::write(root.join("chess.db-wal"), wal).unwrap();
+        }
     }
 }
 
@@ -126,8 +135,8 @@ fn make(root: &Path, db: Db, kinds: &[Kind]) {
     put(root, ".store.id.tmp-1-2", b"id temp");
     put(root, "chess.db.old", b"unnamed copy");
     put(root, "chess.db.restoring-wal", b"stage wal");
-    // Beside a present database the sidecars are empty; a non-empty `-wal` beside a zero-length
-    // `chess.db` is the separate case OP-W2-2.
+    // Beside a present database the sidecars are empty; `Db::ZeroWal` replaces the `-wal` with
+    // one that has content.
     let sidecar: &[u8] = if db == Db::Absent { b"sidecar" } else { b"" };
     for suffix in ["-wal", "-shm", "-journal"] {
         put(root, &format!("chess.db{suffix}"), sidecar);
@@ -282,7 +291,9 @@ fn marking_remains(root: &Path, db: Db) -> bool {
                 .iter()
                 .any(|n| n == "store.id" || n.starts_with("chess.db"))
     } else {
-        content || names.iter().any(|n| is_provenance(n))
+        content
+            || names.iter().any(|n| is_provenance(n))
+            || (db == Db::ZeroWal && names.iter().any(|n| n == "chess.db-wal"))
     }
 }
 
@@ -433,7 +444,7 @@ fn inject(root: &Path, name: &str, skip: u32, what: &str) {
 fn ct_st_016_d158_an_error_at_every_boundary_leaves_a_safe_state() {
     let backup = valid_backup();
     let mut states = 0;
-    for db in [Db::Absent, Db::Empty, Db::Schemaless] {
+    for db in [Db::Absent, Db::Empty, Db::Schemaless, Db::ZeroWal] {
         for fixture in fixtures() {
             for (name, n) in boundaries(db, fixture) {
                 let what = format!("{db:?} {fixture:?} error {name}@{n}");
@@ -480,7 +491,7 @@ fn kill_at(root: &Path, name: &str, skip: u32, what: &str) {
 fn ct_st_016_d158_a_kill_at_every_boundary_leaves_a_safe_state() {
     let backup = valid_backup();
     let mut states = 0;
-    for db in [Db::Absent, Db::Empty] {
+    for db in [Db::Absent, Db::Empty, Db::ZeroWal] {
         for fixture in fixtures() {
             for (name, n) in boundaries(db, fixture) {
                 let what = format!("{db:?} {fixture:?} kill {name}@{n}");
@@ -500,7 +511,7 @@ fn ct_st_016_d158_a_kill_at_every_boundary_leaves_a_safe_state() {
 #[test]
 fn ct_st_016_d158_an_interrupted_retry_can_be_retried() {
     let backup = valid_backup();
-    for db in [Db::Absent, Db::Empty] {
+    for db in [Db::Absent, Db::Empty, Db::ZeroWal] {
         let fixture = Fixture::Made(&KINDS);
         // The first interruption is right after `store.id`; the retry has one rename less.
         let renames = boundaries(db, fixture)
@@ -515,6 +526,277 @@ fn ct_st_016_d158_an_interrupted_retry_can_be_retried() {
             inject(dir.path(), "set_aside.after_rename", 0, &what);
             inject(dir.path(), "set_aside.after_rename", second, &what);
             check_state(dir.path(), db, &before, &backup.path, &what);
+        }
+    }
+}
+
+/// Every path below `root` with its bytes (`None` for a directory), so that an empty folder
+/// that was added or removed shows too.
+fn tree(root: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+    fn visit(root: &Path, dir: &Path, out: &mut BTreeMap<String, Option<Vec<u8>>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let rel = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            if path.is_dir() {
+                out.insert(rel, None);
+                visit(root, &path, out);
+            } else {
+                out.insert(rel, Some(fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    visit(root, root, &mut out);
+    out
+}
+
+fn top_names(dir: &Path) -> BTreeSet<String> {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
+/// `missing-<UTC date>` for today plus `ahead` days.
+fn archive_name(ahead: i64) -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let z = i64::try_from(seconds).unwrap() / 86_400 + ahead + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("missing-{year:04}-{month:02}-{day:02}")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Synced {
+    DataDir,
+    Archive,
+}
+
+/// The three groups of D-158 for `Fixture::Made(&KINDS)`, written out by name.
+const GROUPS: [&[&str]; 3] = [
+    &["store.id"],
+    &[
+        ".store.id.tmp-1-2",
+        "chess.db-journal",
+        "chess.db-shm",
+        "chess.db-wal",
+        "chess.db.old",
+        "chess.db.restoring-wal",
+    ],
+    &[
+        "backups",
+        "chess.db.bak",
+        "chess.db.bak-v2",
+        "chess.db.pre-import-x",
+        "chess.db.pre-restore-7",
+        "chess.db.pre-restore-7-shm",
+        "chess.db.pre-restore-7-wal",
+        "chess.db.restoring",
+        "chess.db.tmp-bak-v2",
+        "journal",
+    ],
+];
+
+/// D-158 steps 1 to 5: each full sync is of the named directory, in the order "archive, then
+/// data directory", and exactly the groups due by then have been renamed. The sync at each
+/// position is made to fail. A plan on the archive directory takes the failpoint hits of the
+/// archive (the longest matching root wins), so a hit on the data directory's plan is a sync of
+/// something else than the archive.
+#[test]
+fn ct_st_016_d158_each_sync_barrier_is_on_the_named_directory_after_the_named_moves() {
+    use Synced::{Archive, DataDir as Data};
+    // (directory whose sync fails, its earlier syncs, data-directory and archive syncs reached,
+    // groups moved by then)
+    let barriers: [(Synced, u32, u32, u32, usize); 7] = [
+        (Data, 0, 1, 0, 0),
+        (Archive, 0, 1, 1, 1),
+        (Data, 1, 2, 1, 1),
+        (Archive, 1, 2, 2, 2),
+        (Data, 2, 3, 2, 2),
+        (Archive, 2, 3, 3, 3),
+        (Data, 3, 4, 3, 3),
+    ];
+    for db in [Db::Absent, Db::Empty, Db::ZeroWal] {
+        for (dir_synced, earlier, data_hits, archive_hits, groups) in barriers {
+            let what = format!("{db:?} failing {dir_synced:?} sync {earlier}");
+            let dir = TempDir::new().unwrap();
+            let root = dir.path();
+            build(root, db, Fixture::Made(&KINDS));
+            let before = top_names(root);
+            let plan = |fails: bool| {
+                if fails {
+                    FaultPlan::new().errno("set_aside.sync", EIO).skip(earlier)
+                } else {
+                    FaultPlan::new()
+                }
+            };
+            let data_plan = plan(dir_synced == Data).install(root).unwrap();
+            // Tomorrow's name as well, in case the UTC date changes during the call.
+            let archive_plans = [0, 1].map(|ahead| {
+                plan(dir_synced == Archive)
+                    .install(&root.join(archive_name(ahead)))
+                    .unwrap()
+            });
+            let result = create_fresh(root);
+            assert!(result.is_err(), "{what}: no error");
+            let in_archive = |name: &str| archive_plans.iter().map(|p| p.hits(name)).sum::<u32>();
+            assert_eq!(
+                (
+                    data_plan.hits("set_aside.sync"),
+                    in_archive("set_aside.sync")
+                ),
+                (data_hits, archive_hits),
+                "{what}: (data directory, archive) syncs reached"
+            );
+            let archives: Vec<String> = top_names(root)
+                .into_iter()
+                .filter(|n| n.starts_with("missing-"))
+                .collect();
+            assert_eq!(archives.len(), 1, "{what}");
+            let moved: BTreeSet<String> = GROUPS[..groups]
+                .iter()
+                .flat_map(|group| group.iter().map(|n| (*n).to_owned()))
+                .collect();
+            assert_eq!(top_names(&root.join(&archives[0])), moved, "{what}: moved");
+            let mut left: BTreeSet<String> = before.difference(&moved).cloned().collect();
+            left.insert(archives[0].clone());
+            assert_eq!(top_names(root), left, "{what}: left in place");
+        }
+    }
+}
+
+/// The journal locks that `create_fresh` takes are still held at every stage of the set-aside,
+/// also after `journal/` has been renamed (the lock follows the file). The child is stopped at a
+/// failpoint and the parent tries the lock of each live journal.
+#[test]
+fn ct_st_016_d158_journal_locks_are_held_until_the_last_rename_is_synced() {
+    const LIVE: [&str; 2] = ["live.jnl", "second.jnl"];
+    let fixture = Fixture::Made(&KINDS);
+    let renames = GROUPS.iter().map(|g| g.len()).sum::<usize>();
+    let last_rename = u32::try_from(renames - 1).unwrap();
+    for (name, skip, moved) in [
+        ("set_aside.after_reserve", 0, false),
+        ("set_aside.after_rename", 0, false),
+        ("set_aside.after_rename", last_rename, true),
+        ("set_aside.sync", 6, true),
+    ] {
+        let what = format!("{name}@{skip}");
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        build(root, Db::Absent, fixture);
+        put(root, "journal/second.jnl", b"second live journal");
+        let spec = format!("{name}=kill@{skip}");
+        let mut spawned = child::spawn(
+            "child_create_fresh_for_kill",
+            &[(ENV_DIR, root.to_str().unwrap()), (ENV_PLAN, &spec)],
+        );
+        assert_eq!(
+            spawned.killed_at(Duration::from_secs(60)).as_deref(),
+            Some(name),
+            "{what}"
+        );
+        let journal = if moved {
+            let archive = top_names(root)
+                .into_iter()
+                .find(|n| n.starts_with("missing-"))
+                .unwrap();
+            root.join(archive).join("journal")
+        } else {
+            root.join("journal")
+        };
+        let files = LIVE.map(|n| File::open(journal.join(n)).unwrap());
+        for (file, n) in files.iter().zip(LIVE) {
+            let tried = file.try_lock();
+            assert!(
+                matches!(tried, Err(TryLockError::WouldBlock)),
+                "{what}: {n} is not locked by create_fresh: {tried:?}"
+            );
+        }
+        spawned.kill();
+        // The control: it was the child that held them.
+        for (file, n) in files.iter().zip(LIVE) {
+            file.try_lock()
+                .unwrap_or_else(|e| panic!("{what}: {n} after the kill: {e:?}"));
+        }
+    }
+}
+
+/// D-158 step 0: a candidate that cannot be classified stops the call before anything is
+/// reserved or moved.
+#[test]
+fn ct_st_016_d158_a_classification_error_moves_nothing() {
+    for unreadable in ["journal/done", "backups"] {
+        for db in [Db::Absent, Db::Empty] {
+            let what = format!("{db:?} unreadable {unreadable}");
+            let dir = TempDir::new().unwrap();
+            let root = dir.path();
+            build(root, db, Fixture::Made(&[Kind::Bak]));
+            let before = tree(root);
+            let locked = root.join(unreadable);
+            let mode = fs::metadata(&locked).unwrap().permissions();
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+            let guard = FaultPlan::new()
+                .delay("set_aside.after_reserve", Duration::ZERO)
+                .install(root)
+                .unwrap();
+            let result = create_fresh(root).map(|(_, aside)| aside);
+            fs::set_permissions(&locked, mode).unwrap();
+            assert!(
+                matches!(
+                    result,
+                    Err(StoreError::Unavailable {
+                        cause: UnavailableCause::Permission
+                    })
+                ),
+                "{what}: {result:?}"
+            );
+            assert_eq!(guard.hits("set_aside.after_reserve"), 0, "{what}");
+            assert_eq!(tree(root), before, "{what}: something changed");
+        }
+    }
+}
+
+/// SDD 3.9.1 note 14 item 2 (D-71, D-109): a failed volume probe refuses before anything is
+/// moved or reserved; every path and byte is as before.
+#[test]
+fn ct_st_016_d71_a_failed_volume_probe_refuses_before_anything_moves() {
+    const ENOTSUP: i32 = 45;
+    for db in [Db::Absent, Db::Empty, Db::Schemaless, Db::ZeroWal] {
+        for fixture in fixtures() {
+            let what = format!("{db:?} {fixture:?}");
+            let dir = TempDir::new().unwrap();
+            let root = dir.path();
+            build(root, db, fixture);
+            let before = tree(root);
+            let guard = FaultPlan::new()
+                .errno("sync.probe", ENOTSUP)
+                .delay("set_aside.after_reserve", Duration::ZERO)
+                .install(root)
+                .unwrap();
+            let result = create_fresh(root).map(|(_, aside)| aside);
+            match &result {
+                Err(StoreError::DurabilityUnsupported { path, errno }) => {
+                    assert_eq!((path.as_path(), *errno), (root, ENOTSUP), "{what}");
+                }
+                other => panic!("{what}: {other:?}"),
+            }
+            assert_eq!(guard.fired("sync.probe"), 1, "{what}");
+            assert_eq!(guard.hits("set_aside.after_reserve"), 0, "{what}");
+            assert_eq!(tree(root), before, "{what}: something changed");
         }
     }
 }

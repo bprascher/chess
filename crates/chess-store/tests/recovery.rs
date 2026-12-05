@@ -26,8 +26,9 @@ use chess_store::journal::{RecoveryOutcome, RunSource};
 use chess_store::{DataDir, ParkCause, Store};
 use common::{block_on, computer, gid, human, jb, new_game, open_in, pid, raw};
 use d4_support::{
-    ENDED, apply, corrupt_record, damaged_files, done_path, dump, game_end, jpath, live, playing,
-    rebase_path, rec, reopen, start, start_for, voided, world, write_journal,
+    ENDED, apply, assert_only_backup, corrupt_record, damaged_files, done_path, dump, game_end,
+    jpath, live, playing, pre_terminal_backup, rebase_path, rec, reopen, start, start_for, voided,
+    world, write_journal,
 };
 use uuid::Uuid;
 
@@ -57,6 +58,7 @@ fn ct_st_009_a_game_end_with_no_finalize_is_finalized_once_at_startup() {
     write_journal(&s, 1, payloads);
     assert_eq!(status(&s, 1), GameStatus::InProgress);
     let elo_before = (strict_elo(d.path(), 1), strict_elo(d.path(), 2));
+    let backup = pre_terminal_backup(d.path());
     let opened = reopen(d.path(), s);
     assert_eq!(
         opened.report.recovery.outcome_of(gid(1)),
@@ -71,6 +73,7 @@ fn ct_st_009_a_game_end_with_no_finalize_is_finalized_once_at_startup() {
     let elo_after = (strict_elo(d.path(), 1), strict_elo(d.path(), 2));
     assert_ne!(elo_before, elo_after, "the rating moved once");
     assert!(done_path(d.path(), 1).exists() && !jpath(d.path(), 1).exists());
+    assert_only_backup(d.path(), &backup);
     // A second start: nothing to do, nothing changes.
     let snapshot = dump(d.path());
     let opened = reopen(d.path(), s);
@@ -92,13 +95,15 @@ fn an_abort_record_is_applied_and_closed() {
         content_hash: "sha256:v1:ab".into(),
     }));
     write_journal(&s, 1, payloads);
+    let backup = pre_terminal_backup(d.path());
     let opened = reopen(d.path(), s);
     assert_eq!(
         opened.report.recovery.outcome_of(gid(1)),
         Some(&RecoveryOutcome::Finalized)
     );
     assert_eq!(status(&opened.store, 1), GameStatus::Aborted);
-    assert!(done_path(d.path(), 1).exists());
+    assert!(done_path(d.path(), 1).exists() && !jpath(d.path(), 1).exists());
+    assert_only_backup(d.path(), &backup);
 }
 
 // ------------------------------------------------------------------------------ CT-ST-084
@@ -227,6 +232,7 @@ fn a_voided_record_that_the_store_has_not_applied_is_applied_at_startup() {
     let mut payloads = playing(1, 2);
     payloads.push(voided(Some(1)));
     write_journal(&s, 1, payloads);
+    let backup = pre_terminal_backup(d.path());
     let opened = reopen(d.path(), s);
     assert_eq!(
         opened.report.recovery.outcome_of(gid(1)),
@@ -235,7 +241,8 @@ fn a_voided_record_that_the_store_has_not_applied_is_applied_at_startup() {
     let g = block_on(opened.store.get_game(gid(1))).unwrap();
     assert_eq!(g.status, GameStatus::Voided);
     assert_eq!(g.ended_at, Some(WallMs(8_000_000)));
-    assert!(done_path(d.path(), 1).exists());
+    assert!(done_path(d.path(), 1).exists() && !jpath(d.path(), 1).exists());
+    assert_only_backup(d.path(), &backup);
 }
 
 /// D-87 at startup: `GameEnd` then `Voided` is a voided journal; the `GameEnd` is never
@@ -376,6 +383,7 @@ fn b_r03_a_journal_under_two_names_is_finished_by_the_scan() {
     let mut payloads = playing(1, 2);
     payloads.push(game_end(ENDED));
     let records = write_journal(&s, 1, payloads);
+    let backup = pre_terminal_backup(d.path());
     apply(&s, 1, records);
     fs::create_dir_all(d.path().join("journal/done")).unwrap();
     fs::hard_link(jpath(d.path(), 1), done_path(d.path(), 1)).unwrap();
@@ -387,6 +395,7 @@ fn b_r03_a_journal_under_two_names_is_finished_by_the_scan() {
     );
     assert!(!jpath(d.path(), 1).exists());
     assert_eq!(fs::metadata(done_path(d.path(), 1)).unwrap().nlink(), 1);
+    assert_only_backup(d.path(), &backup);
 }
 
 /// B-R03: a `done/` file that is **not** the same file is not a retry: neither file is touched,

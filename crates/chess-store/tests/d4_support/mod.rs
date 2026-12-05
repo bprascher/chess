@@ -91,6 +91,28 @@ pub fn done_path(dir: &Path, game: u128) -> PathBuf {
         .join(format!("{}.jnl", Uuid::from_u128(game).hyphenated()))
 }
 
+/// Takes a verified backup **before** the game reaches its final state, and returns its path.
+///
+/// Why a test that looks for `done_path` after `Store::open` needs it (SDD 3.11.8): a start-up
+/// that is not a first launch takes an automatic backup when the newest verified backup is older
+/// than 24 h, and then deletes each `done/` journal whose game that newest backup holds as final
+/// with `journal_seq` equal to the journal's last sequence. So without this fixture a journal
+/// that recovery moved to `done/` is already gone when `open` returns. This copy holds the game
+/// as in progress and is young enough to satisfy the cadence, so it stays the newest verified
+/// backup and the `done/` journal is retained for the test to look at.
+pub fn pre_terminal_backup(dir: &Path) -> PathBuf {
+    crate::common::world::take_backup(dir, "chess-00000000000000000001.db")
+}
+
+/// The premise of `pre_terminal_backup` still holds: the start-up took no newer backup.
+pub fn assert_only_backup(dir: &Path, backup: &Path) {
+    let found: Vec<PathBuf> = fs::read_dir(dir.join("backups"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(found, [backup.to_path_buf()]);
+}
+
 /// Files in `journal/damaged/` of this game whose name ends with `suffix`, sorted.
 pub fn damaged_files(dir: &Path, game: u128, suffix: &str) -> Vec<PathBuf> {
     let prefix = format!("{}.", Uuid::from_u128(game).hyphenated());

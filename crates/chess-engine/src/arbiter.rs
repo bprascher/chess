@@ -23,13 +23,6 @@ const NONE: u8 = 0;
 const INTERACTIVE: u8 = 1;
 const BACKGROUND: u8 = 2;
 
-fn code(p: AnalysisPriority) -> u8 {
-    match p {
-        AnalysisPriority::Interactive => INTERACTIVE,
-        AnalysisPriority::Background => BACKGROUND,
-    }
-}
-
 pub(crate) struct Arbiter {
     engine: UciEngine,
     /// tokio's mutex is fair (FIFO).
@@ -37,12 +30,21 @@ pub(crate) struct Arbiter {
     waiting: watch::Sender<usize>,
     running: AtomicU8,
     preempts: AtomicU64,
-    /// One stop signal per lane (a counter that is bumped to ask for a stop). A lane's search
-    /// listens to its own signal and calls `engine.stop()` itself, *after* its `Search` command
-    /// is on the driver's channel. `UciEngine::stop` has no memory: a `Stop` that reaches an idle
+    /// Asks the running background search to yield (a counter that is bumped). The background
+    /// search listens to it and calls `engine.stop()` itself, *after* its `Search` command is on
+    /// the driver's channel. `UciEngine::stop` has no memory: a `Stop` that reaches an idle
     /// driver before the `Search` is discarded (EF-04). Sending the stop from the search's own
-    /// task, in order behind its `Search`, closes that window.
-    stop_signal: [watch::Sender<u64>; 2],
+    /// task, in order behind its `Search`, closes that window. A caller's cancel travels the
+    /// same way on its handle's own signal (see `search`).
+    preempt: watch::Sender<u64>,
+}
+
+/// Resolves when the signal is bumped (`false` if its sender is gone). No signal: never.
+async fn bumped(signal: &mut Option<watch::Receiver<u64>>) -> bool {
+    match signal {
+        Some(rx) => rx.changed().await.is_ok(),
+        None => std::future::pending().await,
+    }
 }
 
 struct CountGuard<'a>(&'a watch::Sender<usize>);
@@ -92,7 +94,7 @@ impl Arbiter {
             waiting,
             running: AtomicU8::new(NONE),
             preempts: AtomicU64::new(0),
-            stop_signal: [watch::channel(0u64).0, watch::channel(0u64).0],
+            preempt: watch::channel(0u64).0,
         }
     }
 
@@ -100,37 +102,27 @@ impl Arbiter {
         &self.engine
     }
 
-    fn lane(&self, code: u8) -> &watch::Sender<u64> {
-        // INTERACTIVE is 1 and BACKGROUND is 2.
-        let idx = usize::from(code == BACKGROUND);
-        self.stop_signal.get(idx).unwrap_or(&self.stop_signal[0])
-    }
-
+    /// `cancel` is the requesting handle's stop signal. The caller subscribes when the request
+    /// starts, so a stop made while the request still waits is applied once it runs.
     pub(crate) async fn search(
         &self,
         priority: AnalysisPriority,
         req: SearchRequest,
+        cancel: watch::Receiver<u64>,
     ) -> Result<SearchResult, EngineError> {
         match priority {
-            AnalysisPriority::Interactive => self.interactive(req).await,
-            AnalysisPriority::Background => self.background(req).await,
+            AnalysisPriority::Interactive => self.interactive(req, cancel).await,
+            AnalysisPriority::Background => self.background(req, cancel).await,
         }
     }
 
-    /// Stops the shared search only if it belongs to this lane.
-    pub(crate) fn stop(&self, priority: AnalysisPriority) {
-        let c = code(priority);
-        if self.running.load(Ordering::SeqCst) == c {
-            self.lane(c).send_modify(|n| *n = n.wrapping_add(1));
-        }
-    }
-
-    /// Runs the search of lane `c`, which must already be published in `running` with
-    /// `signal` subscribed before that (so no bump can be missed). Polls the search first, so
-    /// its `Search` command is queued before any `stop` this lane sends.
+    /// Runs a search that holds the lock. `preempt` (background only) must be subscribed before
+    /// the lane is published in `running`, so no bump can be missed. Polls the search first, so
+    /// its `Search` command is queued before any `stop` sent from here.
     async fn run_lane(
         &self,
-        mut signal: watch::Receiver<u64>,
+        mut cancel: watch::Receiver<u64>,
+        mut preempt: Option<watch::Receiver<u64>>,
         req: SearchRequest,
     ) -> Result<SearchResult, EngineError> {
         let search = self.engine.search(req);
@@ -140,9 +132,15 @@ impl Arbiter {
             tokio::select! {
                 biased;
                 r = &mut search => return r,
-                changed = signal.changed(), if !stopped => {
+                changed = cancel.changed(), if !stopped => {
                     stopped = true;
                     if changed.is_ok() {
+                        self.engine.stop();
+                    }
+                }
+                changed = bumped(&mut preempt), if !stopped => {
+                    stopped = true;
+                    if changed {
                         self.engine.stop();
                     }
                 }
@@ -150,20 +148,26 @@ impl Arbiter {
         }
     }
 
-    async fn interactive(&self, req: SearchRequest) -> Result<SearchResult, EngineError> {
+    async fn interactive(
+        &self,
+        req: SearchRequest,
+        cancel: watch::Receiver<u64>,
+    ) -> Result<SearchResult, EngineError> {
         let _count = CountGuard::new(&self.waiting);
         if self.running.load(Ordering::SeqCst) == BACKGROUND {
             self.preempts.fetch_add(1, Ordering::SeqCst);
-            self.lane(BACKGROUND)
-                .send_modify(|n| *n = n.wrapping_add(1));
+            self.preempt.send_modify(|n| *n = n.wrapping_add(1));
         }
         let _lock = self.lock.lock().await;
-        let signal = self.lane(INTERACTIVE).subscribe();
         let _running = RunningGuard::set(&self.running, INTERACTIVE);
-        self.run_lane(signal, req).await
+        self.run_lane(cancel, None, req).await
     }
 
-    async fn background(&self, req: SearchRequest) -> Result<SearchResult, EngineError> {
+    async fn background(
+        &self,
+        req: SearchRequest,
+        cancel: watch::Receiver<u64>,
+    ) -> Result<SearchResult, EngineError> {
         let (lock, signal) = loop {
             let mut rx = self.waiting.subscribe();
             rx.wait_for(|n| *n == 0)
@@ -172,7 +176,7 @@ impl Arbiter {
             let lock = self.lock.lock().await;
             // Subscribe BEFORE publishing `running`: an interactive request that sees
             // `BACKGROUND` bumps the signal afterwards, and the subscription then sees it.
-            let signal = self.lane(BACKGROUND).subscribe();
+            let signal = self.preempt.subscribe();
             self.running.store(BACKGROUND, Ordering::SeqCst);
             // Re-check after publishing `running`: an interactive request that arrived in
             // between either saw `running` (and signalled us) or is counted here.
@@ -196,7 +200,7 @@ impl Arbiter {
             mine: BACKGROUND,
         };
         let before = self.preempts.load(Ordering::SeqCst);
-        let result = self.run_lane(signal, req).await;
+        let result = self.run_lane(cancel, Some(signal), req).await;
         match result {
             Ok(res) if res.stopped_early && self.preempts.load(Ordering::SeqCst) != before => {
                 Err(EngineError::Preempted {

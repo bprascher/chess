@@ -1,21 +1,22 @@
 //! DD-APP-09/10 bounded session mailbox and journal-first state updates.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use chess_domain::{
     Fact, Game, GameCommand, GameContext, GameError, GameId, GameResult, GameState, GameStatus,
-    GameView, MoveCheck, Policy, SetupError, Stamp, TimeSource, TimeTotals, WallMs, time_accrual,
+    GameView, Matchup, Mode, MoveCheck, PlayerKind, Policy, SetupError, Stamp, TimeSource,
+    TimeTotals, WallMs, time_accrual,
 };
 use chess_rules::{
     Fen, Move, PgnDate, PgnGame, PgnNode, PgnResult, Position, Side, TimeControl, canonical_form,
 };
 use chess_store::journal::JournalWriter;
-use chess_store::{AbortRequest, FinalizeRequest, Store, StoreError};
+use chess_store::{AbortRequest, FinalizeRequest, GameRecord, MoveRow, Store, StoreError};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use crate::journal_codec::{self, CodecError, RecordCtx};
 use crate::resume::{self, ResumeAppError, ResumePlan};
@@ -183,6 +184,10 @@ pub struct SessionRegistry {
     store: Store,
     time: Arc<dyn TimeSource>,
     sessions: Mutex<HashMap<GameId, SessionHandle>>,
+    /// Every actor task holds a receiver: `closed()` completes when all have ended.
+    actors: watch::Sender<()>,
+    /// Set by Core once the analysis worker runs.
+    job_queued: Arc<OnceLock<Arc<Notify>>>,
 }
 
 impl SessionRegistry {
@@ -191,6 +196,8 @@ impl SessionRegistry {
             store,
             time,
             sessions: Mutex::new(HashMap::new()),
+            actors: watch::Sender::new(()),
+            job_queued: Arc::default(),
         }
     }
 
@@ -244,6 +251,7 @@ impl SessionRegistry {
                     self.time.as_ref(),
                 )
                 .await?;
+                wake_worker(&self.job_queued);
                 Err(SessionRegistryError::GameFinalized)
             }
             ResumePlan::Final(_) => Err(SessionRegistryError::NoWritableSession),
@@ -254,18 +262,33 @@ impl SessionRegistry {
         self.lookup(game_id)
     }
 
+    /// Where a finished game announces that its analysis job is queued.
+    pub(crate) fn on_job_queued(&self, signal: Arc<Notify>) {
+        // A registry belongs to one worker; a second signal would be a wiring error.
+        if self.job_queued.set(signal).is_err() {
+            tracing::error!("the analysis wake signal was already set");
+        }
+    }
+
     /// Suspend every live actor durably, then release its journal lock. Core stops dispatching
     /// new front-end commands before calling this during shutdown.
     pub(crate) async fn shutdown(&self) -> Result<(), SessionError> {
         let handles = lock(&self.sessions).values().cloned().collect::<Vec<_>>();
         let mut first_error = None;
         for handle in handles {
-            if let Err(error) = handle.shutdown().await
-                && first_error.is_none()
-            {
-                first_error = Some(error);
+            match handle.shutdown().await {
+                Ok(()) => {}
+                // The actor ended with its game: there was nothing left to suspend.
+                Err(SessionError::Closed) if handle.context().state.is_finished() => {}
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
             }
         }
+        // Drop the mailbox senders, then wait until every actor has released its Store and
+        // journal.
+        lock(&self.sessions).clear();
+        self.actors.closed().await;
         first_error.map_or(Ok(()), Err)
     }
 
@@ -314,7 +337,7 @@ impl SessionRegistry {
             sender,
             snapshot: snapshot_rx,
         };
-        tokio::spawn(run_session(
+        let actor = run_session(
             game,
             writer,
             self.store.clone(),
@@ -323,7 +346,18 @@ impl SessionRegistry {
             last_mono,
             snapshot_tx,
             receiver,
-        ));
+        );
+        let running = self.actors.subscribe();
+        let job_queued = Arc::clone(&self.job_queued);
+        let last = handle.snapshot.clone();
+        tokio::spawn(async move {
+            actor.await;
+            // A finished game has had its analysis job queued by the finalize transaction.
+            if last.borrow().context().state.is_finished() {
+                wake_worker(&job_queued);
+            }
+            drop(running);
+        });
         handle
     }
 }
@@ -335,7 +369,7 @@ impl crate::gateway::GameContextProvider for SessionRegistry {
         }
         stored_game_context(&self.store, game_id)
             .await
-            .map_err(|_| crate::gateway::ContextError::Unavailable)
+            .map_err(context_error)
     }
 }
 
@@ -387,8 +421,45 @@ where
     }
 }
 
+fn wake_worker(job_queued: &OnceLock<Arc<Notify>>) {
+    if let Some(signal) = job_queued.get() {
+        signal.notify_one();
+    }
+}
+
+pub(crate) fn context_error(error: StoreError) -> crate::gateway::ContextError {
+    match error {
+        StoreError::Busy | StoreError::Unavailable { .. } => {
+            crate::gateway::ContextError::Transient
+        }
+        _ => crate::gateway::ContextError::Unavailable,
+    }
+}
+
 async fn stored_game_context(store: &Store, game_id: GameId) -> Result<GameContext, StoreError> {
     let game = store.get_game(game_id).await?;
+    let moves = store.game_moves(game_id).await?;
+    context_of(store, game, moves).await
+}
+
+/// The context of a game with no live session, from its stored rows.
+pub(crate) async fn context_of(
+    store: &Store,
+    game: GameRecord,
+    moves: Vec<MoveRow>,
+) -> Result<GameContext, StoreError> {
+    let turn = if let Some(last) = moves.last() {
+        Position::from_fen(&Fen::parse(&last.fen_after).map_err(|_| StoreError::InvariantViolated)?)
+            .turn()
+    } else if let Some(start) = game.start_fen.as_deref() {
+        Position::from_fen(&Fen::parse(start).map_err(|_| StoreError::InvariantViolated)?).turn()
+    } else {
+        Side::White
+    };
+    // SDD 11.9 C2: an imported game has no mode or matchup and need not have players.
+    if game.status == GameStatus::Imported {
+        return Ok(imported_context(turn));
+    }
     let white_id = game.white.ok_or(StoreError::InvariantViolated)?;
     let black_id = game.black.ok_or(StoreError::InvariantViolated)?;
     let white = store.get_player(white_id).await?;
@@ -402,15 +473,6 @@ async fn stored_game_context(store: &Store, game_id: GameId) -> Result<GameConte
         GameStatus::Voided => GameState::Voided,
         GameStatus::Imported => GameState::Finalized,
     };
-    let moves = store.game_moves(game_id).await?;
-    let turn = if let Some(last) = moves.last() {
-        Position::from_fen(&Fen::parse(&last.fen_after).map_err(|_| StoreError::InvariantViolated)?)
-            .turn()
-    } else if let Some(start) = game.start_fen {
-        Position::from_fen(&Fen::parse(&start).map_err(|_| StoreError::InvariantViolated)?).turn()
-    } else {
-        Side::White
-    };
     Ok(GameContext {
         mode,
         matchup,
@@ -421,6 +483,22 @@ async fn stored_game_context(store: &Store, game_id: GameId) -> Result<GameConte
         pending_offer: None,
         offer_blocked_for: None,
     })
+}
+
+/// A finished context for an imported game. Mode, matchup and player kinds are placeholders for
+/// this context only: they are never stored or shown. For a finished state the domain policy
+/// reads the state, not these (SDD 11.9 C2).
+fn imported_context(turn: Side) -> GameContext {
+    GameContext {
+        mode: Mode::Strict,
+        matchup: Matchup::HumanHuman,
+        state: GameState::Finalized,
+        turn,
+        white_kind: PlayerKind::Human,
+        black_kind: PlayerKind::Human,
+        pending_offer: None,
+        offer_blocked_for: None,
+    }
 }
 
 async fn run_session(
@@ -602,8 +680,10 @@ async fn run_session(
                 ) {
                     Ok(step) => step,
                     Err(error) => {
+                        // Shutdown ends the actor even when no suspension can be decided; the
+                        // next resume recovers from the journal.
                         let _ = reply.send(Err(SessionError::Domain(error)));
-                        continue;
+                        return;
                     }
                 };
                 let mut next_totals = totals;
@@ -1253,6 +1333,26 @@ mod tests {
                 .expect("read stored row")
                 .analysis_used
         );
+    }
+
+    #[tokio::test]
+    async fn registry_shutdown_waits_for_every_actor_to_end() {
+        let directory = TempDir::new().expect("temporary data directory");
+        let store = Store::open(StoreOptions::new(DataDir::new(directory.path())))
+            .await
+            .expect("open test store")
+            .store;
+        let registry = super::SessionRegistry::new(store, Arc::new(TestTime));
+        // Stands for an actor that has not yet released its Store and journal.
+        let running = registry.actors.subscribe();
+        let mut stopping = std::pin::pin!(registry.shutdown());
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(50), &mut stopping)
+                .await
+                .is_err()
+        );
+        drop(running);
+        stopping.await.expect("shutdown");
     }
 
     #[tokio::test]

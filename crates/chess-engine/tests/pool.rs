@@ -154,7 +154,8 @@ async fn nf_07_shutdown_waits_for_quit_ignoring_engines_in_parallel() {
 
     let grace = cfg.shutdown_grace;
     let bound = grace * 2 + Duration::from_millis(200);
-    let sequential_lower_bound = grace * ENGINE_COUNT as u32;
+    let sequential_lower_bound =
+        grace * u32::try_from(ENGINE_COUNT).expect("engine count fits u32");
     assert!(
         bound < sequential_lower_bound,
         "the chosen bound must distinguish parallel from sequential shutdown"
@@ -276,4 +277,29 @@ async fn ct_en_043_stop_on_a_lane_stops_only_its_own_search() {
     let r = running.await.unwrap().unwrap();
     assert!(!r.stopped_early);
     assert_eq!(sp.shared.count_prefix("stop"), 0);
+}
+
+/// chess-a0r.3.145: stopping a queued request must not stop the running one, and must not be
+/// lost. Both handles are on the same lane.
+#[tokio::test]
+async fn ct_en_044_stop_of_a_queued_request_reaches_only_that_request() {
+    let sp = ScriptedSpawner::new(Scripted::default());
+    let p = pool(&sp);
+    let running = p.analysis(AnalysisPriority::Interactive).unwrap();
+    let queued = p.analysis(AnalysisPriority::Interactive).unwrap();
+    running.warm().await.unwrap();
+    let r = running.clone();
+    let first = tokio::spawn(async move { r.search(start_req(400)).await });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    let q = queued.clone();
+    let second = tokio::spawn(async move { q.search(start_req(3000)).await });
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    queued.stop();
+    let first = first.await.unwrap().unwrap();
+    assert!(!first.stopped_early, "the running search was stopped");
+    let second = second.await.unwrap().unwrap();
+    assert!(
+        second.stopped_early,
+        "the cancel of the queued search was lost"
+    );
 }

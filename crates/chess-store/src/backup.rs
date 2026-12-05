@@ -5,6 +5,7 @@
 
 use std::fs::{self, File};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -165,6 +166,13 @@ fn collect_done_journals(data: &crate::datadir::DataDir, backup: &Path) {
         };
         if !metadata.file_type().is_file() {
             continue;
+        }
+        // SDD 3.10.1: a `done/` file beside a different file of the same name in `journal/` is
+        // retained. Only an absent live name, or one that is this same file, allows collection.
+        match fs::symlink_metadata(data.journal_dir().join(entry.file_name())) {
+            Ok(live) if (live.dev(), live.ino()) == (metadata.dev(), metadata.ino()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => continue,
         }
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
@@ -639,6 +647,86 @@ mod tests {
             path.exists(),
             "a journal with a sequence not present in the backup is retained"
         );
+    }
+
+    /// A data directory whose store holds one aborted game at `journal_seq` 1, with the
+    /// matching terminal journal in `done/`.
+    fn done_journal_fixture() -> (TempDir, crate::datadir::DataDir, PathBuf) {
+        use crate::journal::format::{
+            AbortPayload, JournalRecord, Payload, encode_header, encode_record,
+        };
+        use uuid::Uuid;
+
+        let (dir, data) = automatic_fixture();
+        let (game, store) = (Uuid::from_u128(78), Uuid::from_u128(88));
+        data.write_store_id(&crate::datadir::StoreId {
+            store_uuid: store,
+            created_at: 1,
+        })
+        .unwrap();
+        let db = Connection::open(data.db_path()).unwrap();
+        db.execute_batch("DROP TABLE t; DROP TABLE game; CREATE TABLE game (uuid TEXT PRIMARY KEY, status TEXT, journal_seq INTEGER);").unwrap();
+        db.execute(
+            "INSERT INTO game VALUES (?1, 'aborted', 1)",
+            [game.hyphenated().to_string()],
+        )
+        .unwrap();
+        let path = data
+            .journal_done_dir()
+            .join(format!("{}.jnl", game.hyphenated()));
+        let mut bytes = encode_header(game, store).to_vec();
+        bytes.extend(
+            encode_record(&JournalRecord {
+                seq: 1,
+                wall_ms: 2,
+                payload: Payload::Abort(AbortPayload {
+                    ended_at: 2,
+                    content_hash: "sha256:v1:test".to_owned(),
+                }),
+            })
+            .unwrap(),
+        );
+        fs::write(&path, bytes).unwrap();
+        (dir, data, path)
+    }
+
+    /// DD-ST-020 wiring (`.3.167`): the automatic backup itself collects the done journal.
+    #[test]
+    fn the_automatic_backup_collects_a_done_journal_it_holds() {
+        let (_dir, data, done) = done_journal_fixture();
+        maybe_auto_backup(&data).unwrap();
+        assert!(!done.exists());
+    }
+
+    /// SDD 3.10.1 (`.3.166`): a different file of the same name in `journal/` is a name
+    /// collision, and the `done/` file is retained alongside it.
+    #[test]
+    fn a_done_journal_is_retained_beside_a_different_live_file_of_the_same_name() {
+        let (_dir, data, done) = done_journal_fixture();
+        let live = data
+            .journal_done_dir()
+            .parent()
+            .unwrap()
+            .join(done.file_name().unwrap());
+        fs::write(&live, b"another file").unwrap();
+        let before = fs::read(&done).unwrap();
+        maybe_auto_backup(&data).unwrap();
+        assert_eq!(fs::read(&done).unwrap(), before);
+        assert_eq!(fs::read(&live).unwrap(), b"another file");
+    }
+
+    /// One file under both names is not a collision: the redundant `done/` name is collected.
+    #[test]
+    fn a_done_name_that_is_the_live_file_itself_is_still_collected() {
+        let (_dir, data, done) = done_journal_fixture();
+        let live = data
+            .journal_done_dir()
+            .parent()
+            .unwrap()
+            .join(done.file_name().unwrap());
+        fs::hard_link(&done, &live).unwrap();
+        maybe_auto_backup(&data).unwrap();
+        assert!(!done.exists() && live.exists());
     }
 
     #[test]

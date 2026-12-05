@@ -161,11 +161,27 @@ fn ct_st_016_child_holds_a_live_journal_lock() {
 
 #[test]
 fn ct_st_016_refuses_a_live_journal_lock_without_changing_the_root() {
+    refuses_a_live_journal_lock(None);
+}
+
+/// T-4 of the ruling proposal for FIND-CR54-REV-01: the same refusal for a zero-length
+/// `chess.db` beside a non-empty `-wal`.
+#[test]
+fn ct_st_016_refuses_a_live_journal_lock_beside_a_zero_length_database_and_wal() {
+    for (_, wal) in common::wal::wal_forms() {
+        refuses_a_live_journal_lock(Some(&wal));
+    }
+}
+
+fn refuses_a_live_journal_lock(wal: Option<&[u8]>) {
     let dir = TempDir::new().unwrap();
     let root = dir.path();
     fs::write(root.join("chess.db"), []).unwrap();
     put(root, "store.id", b"old store id");
     put(root, "journal/live.jnl", b"live journal bytes");
+    if let Some(wal) = wal {
+        put(root, "chess.db-wal", wal);
+    }
 
     let mut holder = child::spawn(
         "ct_st_016_child_holds_a_live_journal_lock",
@@ -186,6 +202,7 @@ fn ct_st_016_refuses_a_live_journal_lock_without_changing_the_root() {
         fs::read(root.join("journal/live.jnl")).unwrap(),
         journal_before
     );
+    assert_eq!(fs::read(root.join("chess.db-wal")).ok().as_deref(), wal);
     assert!(root.join("journal").is_dir());
     assert_eq!(
         fs::read_dir(root)

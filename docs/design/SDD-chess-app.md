@@ -343,6 +343,8 @@ Formats owned by this block (sources: [A] §5.7): the PGN export contract (writt
 
 #### 4.7.1 Provided interfaces
 
+*Amended 2026-12-05 (CR-59):* §11.10 and §11.10.1 govern where this differs: `CoreConfig` has `front_end` and no timeout fields, and `state()` may also return `Closed`.
+
 **IFP-APP-01 Core API** (consumers: `chess-cli`, `chess-server`, `desktop/src-tauri`). Matches [A] §5.2 (`core.execute(cmd).await`, `core.subscribe(game_id)`) with one addition, the session handle (UF-APP-04).
 
 ```rust
@@ -396,7 +398,7 @@ impl FrontEndSession {
 
 **IFP-APP-04 Calibration entry (dev tooling; D-57).** `Core::open_for_calibration(cfg)` (Amd 8, D-73, Board BP-015; Board-recommended and confirmed by Brian on 2026-11-04 as a minor item; G1) **requires an empty or absent directory, or one carrying a calibration marker that it wrote itself, and refuses any directory that already holds `chess.db`, `store.id` or `journal/`** (`CalibrationError::DirectoryRefused`), not only the default directory (R-17); a user whose store is elsewhere (`CHESS_DATA_DIR`, `--data-dir`) is therefore protected, and the first launch of a calibration run (which creates 25 computer Players) never happens in a user's store. D-57's ownership is unchanged. It returns the `Core` that the calibration run needs, a handle that can construct `EnginePurpose::Calibration` (DD-APP-11). `chess_app::calibration` (DD-APP-20) provides `run(&Core, CalibrationPlan) -> Result<CalibrationReport, CalibrationError>`, which plays the matches through `EngineGateway`, runs the SPRT and builds the report. `chess calibrate` in `chess-cli` only parses its arguments, opens that `Core`, calls `run` and prints the report. Neither `open_for_calibration` nor `run` is reachable through any `Command` or `Query`. The plan and report shapes belong to this design (DD-APP-20).
 
-**IFP-APP-05 Shutdown.** `Core::shutdown(deadline)` first closes command admission and emits `ServerStopping` on the global stream. It tells `AnalysisWorker` to stop claiming jobs, then suspends every live session with its journal flush. The worker is joined before Core closes or drops the Store and returns. An active background ply may finish and be upserted only if it completes before the shared shutdown deadline; otherwise the worker cancels the active engine request, discards its incomplete response, and writes no partial evaluation. It stops heartbeating the active job and exits. The job can remain `running` until its existing 10 s claim lease is stale, after which a worker can reclaim it; per-ply upserts resume from the last complete evaluation, and Store owner checks prevent the former worker from writing after ownership changes (DD-APP-13; Store SDD 3.11.7). Shutdown success means no worker can still use the Store. The 5 s bound remains an ESTIMATE, not a reason to drop a live task or close the Store underneath it; if cancellation or an in-progress Store operation crosses the deadline, orderly join and Store lifetime take precedence over the estimate. No new command, event, Store API, or persisted field is introduced ([A] §4.8 table; CR-44, G2 review pending).
+**IFP-APP-05 Shutdown.** `Core::shutdown(deadline)` first closes command admission and emits `ServerStopping` on the global stream. It tells `AnalysisWorker` to stop claiming jobs, then suspends every live session with its journal flush. The worker is joined before Core closes or drops the Store and returns. An active background ply may finish and be upserted only if it completes before the shared shutdown deadline; otherwise the worker cancels the active engine request, discards its incomplete response, and writes no partial evaluation. It stops heartbeating the active job and exits. The job can remain `running` until its existing 10 s claim lease is stale, after which a worker can reclaim it; per-ply upserts resume from the last complete evaluation, and Store owner checks prevent the former worker from writing after ownership changes (DD-APP-13; Store SDD 3.11.7). Shutdown success means no worker can still use the Store. The 5 s bound remains an ESTIMATE, not a reason to drop a live task or close the Store underneath it; if cancellation or an in-progress Store operation crosses the deadline, orderly join and Store lifetime take precedence over the estimate. No new command, event, Store API, or persisted field is introduced ([A] §4.8 table; CR-44, G2 review pending). *Dated note 2026-12-03 (v1.0.4, §11.9):* G2 at `chess-4wb` is passed with conditions. The clause "Store owner checks prevent the former worker from writing after ownership changes" is superseded by §11.9 C7; heartbeat and `NotOwner` by C3; engine pool shutdown order by C7.
 
 **IFP-APP-06 Curated `pub use` surface (TR-1.4, D-38).** What a front-end may use from below `chess-app` is **exactly** the list of named `pub use` items in `lib.rs`. No glob re-exports. `chess-cli`, `chess-server` and `desktop/src-tauri` name no other type from `chess-rules`, `chess-domain`, `chess-store` or `chess-engine`. Initial list (`[INF]` from the triage; each item names its consumer; confirmed at the joint review):
 
@@ -675,6 +677,8 @@ sequenceDiagram
     IO-->>D: Ok report with imported, skipped, failed, eco_kept_pgn, eco_kept_table
 ```
 
+*Amended 2026-12-05 (CR-59):* see "SEQ-APP-07 change" in §11.10.1.
+
 **SEQ-APP-07 `Core::open`, recovery mode, ready** (F-6.5 to F-6.9 are `chess-store`'s; the orchestration is DD-APP-01).
 
 ```mermaid
@@ -784,11 +788,15 @@ flowchart TD
     Z --> A
 ```
 
+*Dated note 2026-12-03 (v1.0.4, §11.9; the diagram is not redrawn).* Read node C as `EnginePurpose::BackgroundAnalysis` on the background lane, not `PostGameAnalysis` (C4). "preempted" retries the same ply (C4). A ply whose position has no legal move does not pass through C (C1). The heartbeat also runs on its own timer, and `NotOwner` ends the job for this worker (C3).
+
 ### 4.10 State dynamics viewpoint
 
 **Concern:** behaviour by state and event. The game's own state machine (Setup, InProgress with AwaitingMove, EngineThinking, EngineError, DrawOffered, Paused, Suspended, Completed, Finalized, Aborted, Voided) is architecture §4.3 and is implemented by `chess-domain::Game` plus the actor; it is not redrawn. This section adds the machines that belong to `chess-app`.
 
 **ST-APP-1 Core life cycle** (DD-APP-01).
+
+*Amended 2026-12-05 (CR-59):* add `NeedsRecovery --> Closed` when a recovery succeeds and the following start fails (§11.10 item 2, §11.10.1).
 
 ```mermaid
 stateDiagram-v2
@@ -909,7 +917,34 @@ Start: validate setup (matchup/mode/Players/colours/clock/FEN against `Policy`, 
 
 **ALG-APP-11 Full-data import: preview and apply** (F-6.13, D-17, D-34, [A] §7.4 merge). Preview: for a Remote or Tauri session, reject an archive over about 24 MiB (TBD-35, `ESTIMATE`) with `ValidationFailed{field: file, reason: too_large}` **before reading it**; the CLI by path has no limit. Read the ZIP, check `format_version` (older accepted, newer rejected with a message), parse; match Players by `uuid` (computers by `(roster_seed, roster_index)`), games by `uuid`; a different Player with an identical name is a conflict; produce `ImportConflicts{list}` and an `ImportPlan`. Apply: the plan names the archive by content hash and carries the user's Replace or Keep-both choice per conflict; `ApplyDataImport{plan, confirmed}` re-reads the archive, verifies the hash, recomputes conflicts and rejects a plan that no longer matches (the client cannot inject rows), then calls the store's exclusive import in one transaction; a failed post-check (for example the Elo invariant per Player) returns `ImportInvariantFailed{check}` with nothing written and the pre-import backup untouched. Unfinished games: restored as unfinished unless a slot would be doubled (then review-only with no result, listed in the preview); a game live in this process is reported and kept. An archive without `games.json` imports using PGN tags and defaults and queues background evaluation of all finished games (F-5.5). The ECO mismatch question of D-59 is asked only for games whose stored fields come from PGN tags (DD-APP-15); a game with `eco` and `opening_name` in `games.json` keeps them. **Archive imports are stateless:** preview lists the `eco_mismatch` entries (no `import_id`), and `ApplyDataImport{plan, eco, confirmed}` carries the answers; an unanswered mismatch is refused with `ImportConflicts` again and nothing is written. There is no `ResolveImport` or `CancelImport` for archives.
 
-**ALG-APP-12 Evaluation, centipawn loss and flags** (F-5.5, ANA-3, [R] thresholds EST/TBD-20; CR-9.3). Let `W_k` be the evaluation of the position after ply `k` **from White's point of view** (positive is good for White; a mate for White is signed the same way) and `W_0` the start position. This is the stored and displayed convention (`MOVE_EVAL.cp` and `mate`, decision 12, SE interpretation Q-SE-2, ANA-1 and ANA-3 wording). Only the centipawn loss is the mover's: for the move at ply `k`, `cp_loss_k = max(0, W_{k-1} - W_k)` when White moved and `max(0, W_k - W_{k-1})` when Black moved. Mate scores: a mover who had a forced mate and no longer has one, or whose move allows a mate against, is a blunder regardless of cp. Otherwise: inaccuracy 50 to 99, mistake 100 to 299, blunder at least 300. Each ply costs one 200 ms search (n+1 for n plies). **`W_0` is transient**: it is computed when needed and not stored, so after an archive import (which carries no start-position evaluation) the analysis view shows the start position as "evaluating..." until it is computed (ASM-APP-07 confirmed).
+**ALG-APP-12 Evaluation, centipawn loss and flags** (F-5.5, ANA-3, [R] thresholds EST/TBD-20; CR-9.3). Let `W_k` be the evaluation of the position after ply `k` **from White's point of view** (positive is good for White; a mate for White is signed the same way) and `W_0` the start position. This is the stored and displayed convention (`MOVE_EVAL.cp` and `mate`, decision 12, SE interpretation Q-SE-2, ANA-1 and ANA-3 wording). Only the centipawn loss is the mover's: for the move at ply `k`, `cp_loss_k = max(0, W_{k-1} - W_k)` when White moved and `max(0, W_k - W_{k-1})` when Black moved. Mate scores: a mover who had a forced mate and no longer has one, or whose move allows a mate against, is a blunder regardless of cp. Otherwise: inaccuracy 50 to 99, mistake 100 to 299, blunder at least 300. Each ply costs one 200 ms search (n+1 for n plies). **`W_0` is transient**: it is computed when needed and not stored, so after an archive import (which carries no start-position evaluation) the analysis view shows the start position as "evaluating..." until it is computed (ASM-APP-07 confirmed). *Dated note 2026-12-03 (v1.0.4, §11.9 C1):* "Each ply costs one 200 ms search" does not apply to a position with no legal move, which is not searched; its stored value and loss are given in C1.
+
+*Dated note 2026-12-03 (v1.0.5; Brian Prascher's answer on `chess-a0r.3.162`, relayed; additive).* A **mate score** is an evaluation stored with `mate` set, `mate = 0` included; the start-position `W_0` counts the same way. A mate favours White when positive and Black when negative; `mate = 0` favours the side that has just moved (§11.9 C1). This note settles `cp_loss` and the flag whenever `W_{k-1}` or `W_k` is a mate score:
+- **`cp_loss`** is stored **empty**, except that the move delivering mate stores `0`. When neither is a mate score, the formula above applies unchanged.
+- **Flag** is `blunder` if the move **throws away** a forced mate (`W_{k-1}` is a mate favouring the mover and `W_k` is not) or **newly allows** one (`W_k` is a mate against the mover and `W_{k-1}` was not). Otherwise there is **no flag**, including when a mate continues, at any distance. The centipawn thresholds are not applied.
+- Empty `cp_loss` is not zero: a reader must not show or count it as no loss. The column already allows empty; no schema, Store API or protocol change.
+
+Vectors (`W` from White's point of view; `cp` or `mate` as stored; planned, Not Run; UT-APP-51):
+
+| # | Mover | `W_{k-1}` | `W_k` | `cp_loss` | Flag | Case |
+|---|---|---|---|---|---|---|
+| M1 | White | mate +3 | mate +2 | empty | none | own mate continues |
+| M2 | White | mate +2 | mate +5 | empty | none | own mate continues, longer |
+| M3 | White | mate +3 | cp +900 | empty | blunder | thrown away |
+| M4 | Black | mate -3 | cp 0 | empty | blunder | thrown away |
+| M5 | White | cp +20 | mate -4 | empty | blunder | newly allowed |
+| M6 | Black | cp -20 | mate +4 | empty | blunder | newly allowed |
+| M7 | White | mate +2 | mate -3 | empty | blunder | thrown away and allowed |
+| M8 | White | mate -4 | mate -3 | empty | none | mate against continues |
+| M9 | Black | mate +4 | mate +1 | empty | none | mate against continues |
+| M10 | White | mate -4 | cp -800 | empty | none | mate against no longer seen |
+| M11 | White | cp +300 | mate +5 | empty | none | mate gained |
+| M12 | White | mate +1 | mate 0 | 0 | none | delivers mate |
+| M13 | Black | mate -1 | mate 0 | 0 | none | delivers mate |
+| M14 | Black | cp -500 | mate 0 | 0 | none | delivers mate, none seen before |
+| M15 | White | mate +2 | cp 0 (stalemate) | empty | blunder | thrown away by stalemate |
+| M16 | Black | cp -700 | cp 0 (stalemate) | 700 | blunder | no mate score: formula |
+| M17 | White | cp -40 | cp 0 (stalemate) | 0 | none | no mate score: formula |
 
 **ALG-APP-15 Score normalisation** (UR-15, decision 12). The engine reports a score from the side to move's point of view (`score_stm`, `[UNV]` until the engine integration test, ASM-APP-19). `EngineGateway` converts once, at the boundary: `cp_white = score_stm` if White is to move in the searched position, else `-score_stm`; a mate score is signed the same way. Nothing downstream (worker, draw decision, live analysis stream, storage) sees a side-to-move score. A unit test covers both sides to move, centipawn and mate (UT-APP-07, UT-APP-17).
 
@@ -935,7 +970,7 @@ Start: validate setup (matchup/mode/Players/colours/clock/FEN against `Policy`, 
 | Memory | `Game` value plus move list per session; audit log ring of 1024 entries in production, unbounded in test builds; a PGN import held in memory up to 10 MB (TBD-25); a GUI archive import up to about 24 MiB (TBD-35); one frame up to 32 MiB at the transport (architecture §4.8) | ESTIMATE, ASM-APP-09 |
 | Timeouts used | handshake 5 s; search deadline limit+500 ms `stop`, kill at limit+2 s; cancel to move 200 ms (design target 100 ms); computer move 3 s top class; analysis 10 s live cap, 2 s on demand; background 200 ms per ply; clock checkpoint 1 s; lease heartbeat 2 s (display only); `PROCESS_HEARTBEAT` refresh 10 s; analysis-job claim lease 10 s; busy_timeout 5 s; client command timeout 10 s; shutdown 5 s | [OBS A §4.8 table as amended (XC-16)] |
 | Initial attach window | A new or resumed session with no subscriber suspends after 5 s (`ESTIMATE`) | ASM-APP-03, UF-APP-05 |
-| Analysis job lease | claim lease **10 s** (`ESTIMATE`; the one value shared with the process heartbeat; the 6 s of v0.1 is withdrawn); the worker refreshes after every ply | XC-16, UR-17, ASM-APP-10, UF-APP-14 |
+| Analysis job lease | claim lease **10 s** (`ESTIMATE`; the one value shared with the process heartbeat; the 6 s of v0.1 is withdrawn); the worker refreshes after every ply (*superseded 2026-12-03 by §11.9 C3: at least every 2 s on its own timer, and after each ply*) | XC-16, UR-17, ASM-APP-10, UF-APP-14 |
 | Log | 10 MiB per file, 3 files, per process kind | TBD-32, UR-48 |
 | Disk | archive export and import use a temp file in the data directory and need about the archive size free; failure returns `StoreUnavailable` with the next step. A desktop export is written by the shell to the Downloads folder | [INF] |
 
@@ -961,6 +996,8 @@ The store SDD ([SDD-chess-store](SDD-chess-store.md) 3.7 v0.2) is authoritative 
 Shapes the app maps (not renamed): `reset_player` fails with `UnlistedUnfinishedGames{ids}`, which becomes `ConfirmationRequired{reset, voids}`; `start_game` returns the existing game for a known `GameId` and fails with `SlotTaken`, which becomes `UnfinishedGameExists`; `finalize_game` takes a `FinalizeRequest` (store 3.7.2) whose inputs the app assembles, including `eco`, `opening_name`, `analysis_used` and `content_hash`; there is no `delete_trailing_moves` (a `Takeback` journal record applied by `apply_records` deletes the rows); `OtherVersionRunning` and `Exclusive` are in the error table of section 6. Elo is computed inside the store's finalize transaction through the `store -> domain` edge (`EloCalc`), the only way the transaction can re-read current ratings and write them atomically (UF-APP-11 RESOLVED; architecture §5.4, §7.4). The journal is the concrete `MoveJournal`/`JournalWriter` (IFR-APP-03), with the start order of SEQ-APP-08.
 
 ### DD-APP-01 Core facade and life cycle
+*Amended 2026-12-05 (CR-59):* §11.10 amends this entity, IFP-APP-01, ST-APP-1 and SEQ-APP-07, and governs where they differ.
+
 - **Type:** struct plus state machine (ST-APP-1). **Component:** `chess-app::core`.
 - **Purpose:** wire the parts, hold the seams, run start-up and shutdown, and gate commands by state. **Traces:** PLAT-1, DAT-5/DAT-6/DAT-7 (recovery entry), PLAT-3 (first launch without network), PLY-4 (25-Player roster), NFR-1 (lazy engine, first frame before engine), NFR-4 (no network code), D-13, D-16, D-35; F-6.5 to F-6.9 are the store's, orchestrated here.
 - **Function:** `open_default(cfg)` (production wiring inside this crate: UCI engine factory, system clock, OS random source; TR-1.5), `open(cfg, Seams)` (tests; `Seams {engine, time, rng, data_dir}`), `build_info()` (`{build_version, protocol_version}`), `session(trust)`, `state`, `shutdown`, `open_for_calibration` (the `Core` for the calibration run, DD-APP-20), and the recovery handler for `CreateFreshStore`, `RestoreBackup{confirmed}` (confirmation via DD-APP-05). Free functions: `resolve_data_dir(flag, env) -> DataDirChoice` (a thin wrapper over the store's `DataDir::resolve`; one owner of the resolution logic) and `new_game_uuid() -> GameId`. The `Store` is built here from the resolved directory; it is not injected. In `NeedsRecovery` the dispatcher accepts only `CreateFreshStore`, `RestoreBackup`, `PreviewDataImport`, `ApplyDataImport`; everything else returns the stored problem (`StoreMissing` or `StoreCorrupt`). After a successful recovery command the Core re-runs the start-up steps of SEQ-APP-07 and becomes `Ready`.
@@ -1111,6 +1148,7 @@ Shapes the app maps (not renamed): `reset_player` fails with `UnlistedUnfinished
 | `LiveAnalysis{game}` | live analysis | Training, in progress, human's turn |
 | `WhatIf{game}` | what-if | Training in progress **with a human to move** (the domain's precondition, AMD-14), or any finished game |
 | `PostGameAnalysis{game}` | post-game analysis | game finished (completed, aborted, voided, imported) |
+| `BackgroundAnalysis{game}` (*added 2026-12-03, v1.0.4, §11.9 C4*) | post-game analysis | game finished; **background lane**; used by `AnalysisWorker` only |
 | `FreeAnalysis` (name fixed here; architecture §5.1) | none, never names a stored game | analysis board from an imported FEN; never alters data |
 | `Calibration` | none | only constructible from the `open_for_calibration` handle |
 
@@ -1147,6 +1185,7 @@ Shapes the app maps (not renamed): `reset_player` fails with `UnlistedUnfinished
 - **Concurrency:** one job at a time per process; yields to interactive requests by preemption; its progress is read by clients through `GetGameAnalysis` and the global stream.
 - **Rationale:** per-ply upserts make partial work durable and resumable. Rejected: evaluating inside `GameSession` after the game (would hold the actor).
 - **Verification:** UT-APP-07, CT-APP-12, UT-APP-41 to UT-APP-43, CT-APP-35 and CT-APP-36. **Code:** `analysis/worker.rs`, `analysis/flags.rs`.
+- **Dated note 2026-12-03 (v1.0.4; G2 at `chess-4wb` passed with conditions):** read this entity with §11.9. It supersedes: `PostGameAnalysis` in **Function** (C4); the search of a position with no legal move (C1); the context for imported games (C2); lease refresh and `NotOwner` (C3); readiness, duties and retry (C6); "owner-checked Store operations" as protection for evaluation writes (C7); "G2 review pending" in **Lifecycle contract**; and the test allocation (C5). **Verification added:** UT-APP-44 to UT-APP-46, CT-APP-37, CT-APP-38; UT-APP-47 to UT-APP-50 (desk check); UT-APP-51 (1.0.5).
 
 ### DD-APP-14 StatsService
 - **Type:** read-model service. **Part:** `chess-app core :: StatsService`. **Traces:** F-4.5, F-1.8.3; UI-2, UI-5, PLY-7, DAT-3, Q76, D-26. Algorithm ALG-APP-13.
@@ -1190,6 +1229,8 @@ Shapes the app maps (not renamed): `reset_player` fails with `UnlistedUnfinished
 - **Failure behaviour:** each trait returns typed errors, never panics on an expected condition.
 - **Rationale:** tests substitute the edges that have two real implementations; the traits are also the dependency-inversion points that remove cycles (4.4). A generic `Core<S>` would spread through three front-end crates for the benefit of tests only, and a `dyn Store` with boxed futures would duplicate a 40-method surface (D-39).
 - **Verification:** all `CT-APP` groups run on the fake engine and clock over a temp-directory store. **Code:** `seams.rs`, `production.rs`.
+
+*Dated note 2026-12-03 (v1.0.4, §11.9 C2 and C7):* for a stored game with status `imported`, the stored fallback of `GameContextProvider` (or a worker-specific provider) yields a finished context without players, mode or matchup. Fail closed is unchanged for every other case. The gateway also gains a crate-private engine version accessor.
 
 *Dated note 2026-11-11 (architecture Addendum L, D-121; **decided by Brian Prascher, 2026-11-11, relayed by the coordinator, bead chess-a0r.3.48**: option A of [engine-sdd-amendment-notes.md](../engineering/engine-sdd-amendment-notes.md); G1 text by the Architect stance; **not reviewed, not approved**).* The `Engine` trait of `chess-engine` is native async-fn-in-trait and therefore **not dyn-compatible** (FIND-E4), so the return type of the factory is **an enum in this crate**, not `Box<dyn Engine>`: `enum AppEngine { Real(EngineHandle), Fake(Arc<FakeEngine>) }`, defined in `seams.rs`, with `Fake` compiled only under this crate's `test-support` feature, and `impl Engine for AppEngine` forwarding the three `Engine` methods. `EngineFactory` stays a `dyn` trait (`Arc<dyn EngineFactory>`), its methods are **synchronous** and plain (no `async`, no generics, no associated types) so that it stays dyn-compatible; the gateway holds an `AppEngine` value. `chess-engine` is **unchanged**. The sentence above, "`FakeEngine` ... implements the same `Engine` trait, and the fake factory in this crate wraps it", reads from this date: the fake factory returns `AppEngine::Fake`. Matches on `AppEngine` stay inside the forwarding impl (the type differs between a test and a release build). A test runs the engine-contract suite (engine SDD AN-EN-04 item 6) over both variants. **Revisit trigger** for the wrapper-trait alternative (option C, G2, `DynEngine` in `chess-engine`): a second engine implementation outside this crate, or a front-end that must hold an engine without naming `AppEngine`. D-61 ("the same `Engine` trait") is read as "wrapped by `AppEngine`".
 
@@ -1277,6 +1318,7 @@ Every error crosses the protocol as `{code, message, details}`; codes are stable
 | `JournalUnreadable{game_id, recovered_moves}` | `SessionRegistry` | Partial damage resumes and reports the count with the reply; nothing readable returns this error and the client offers `VoidUnreadableGame` (UF-APP-23) |
 | `ConfigInvalid{file, line, reason}` | not this block (`chess-cli`) | None |
 | `Internal{id}` | dispatcher | Panic, bug, unmapped error; logged with the correlation id |
+| `CoreClosed` | `Core` (*dated pointer 2026-12-05, CR-59, FIND-CR59-08*) | Commands and queries to a core in `Closed`; no fields; see §11.10.1. Wire form to be fixed at `chess-a0r.3.14a` |
 
 Cross-cutting: all-or-nothing for each store-changing command (DAT-7) is achieved by one store-thread transaction per command or, for restore and migration, by the store's copy-then-rename ([A] §4.1 cross-cutting duties). Errors are values (`Result`), no panics for expected conditions, no `unwrap` outside tests (P §6 ERR row).
 
@@ -1308,7 +1350,7 @@ Test groups are **planned**, none written. Names carry requirement IDs so the tr
 | UT-APP-04 | Unit | Slot-holder table for every matchup and mode, incl. self-play | GAME-4 | Unit: unfinished-game limit |
 | UT-APP-05 | Unit (table) | Gateway: every purpose x mode x matchup x state, expected Allowed or Denied; `Calibration` unreachable from the wire types (D-77: no Cargo feature gates it, so the test is the guard) | ANA-1, PLY-5 | Unit: Policy table; Strict-mode integrity |
 | UT-APP-06 | Unit | Draw-decision vectors from the computer's own side, White and Black (ALG-APP-04) | RULE-2 | Unit |
-| UT-APP-07 | Unit | `cp_loss` and flag vectors from White's-point-of-view scores incl. mate gained and lost, thresholds at 49/50/99/100/299/300 | ANA-3, DAT-3 | Unit; tactics fixtures |
+| UT-APP-07 | Unit | `cp_loss` and flag vectors from White's-point-of-view scores incl. mate gained and lost, thresholds at 49/50/99/100/299/300 (*1.0.5: mate cases follow ALG-APP-12 vectors M1 to M17*) | ANA-3, DAT-3 | Unit; tactics fixtures |
 | UT-APP-08 | Unit | Clock timer arithmetic with fake time; generation ids; flag fall incl. draw when the opponent cannot mate | RULE-4, RULE-5 | Unit: clock with fake time |
 | UT-APP-09 | Unit | `ErrorCode` mapping total; every code has a non-empty message that names the failure | NFR-9 | Unit; [A] §9 |
 | UT-APP-10 | Unit | `EventStream` lag handling: no gap, no duplicate | NFR-8 | Core integration: lagged subscriber |
@@ -1342,11 +1384,21 @@ Test groups are **planned**, none written. Names carry requirement IDs so the tr
 | UT-APP-38 | Unit | `GameContextProvider` (D-74; desk review M-3) behind the gateway, with a spy on engine queries and a counter on provider calls. (a) **Live game:** the provider returns a `GameContext` equal to the one the `GameSession` published after its last completed handler, and answers while that session's mailbox is blocked (a `ComputerMove` request raised by the session itself does not wait on its own mailbox). (b) **Not live in this process:** the context is built from the `GAME` row by `Store::get_game`: an `in_progress` row gives the domain's suspended state, a row with a final status gives the matching terminal state. (c) **Fail closed:** an unknown `game_id` and an injected `get_game` store error each give `ContextError`, the gateway returns `Denied` or `Internal` (never `Allowed`), and **the engine spy shows 0 queries**. (d) **Stale by one handler:** a snapshot one handler behind (publish held back after a move) for a Strict game in progress still gives `LiveAnalysis` `Denied`, because mode and in-progress status do not change while a game is live. (e) `FreeAnalysis` and `Calibration` make 0 provider calls. (f) A request cannot carry its own `GameContext` (no field exists; compile-time) | ANA-1, PLY-5, D-74 | Unit: Policy table; Strict-mode integrity |
 | UT-APP-39 | Unit | OQ-27 option A, FF-4 (architecture §9): a PGN imported with `[SetUp "1"]` and `[FEN "<the standard start>"]` is stored with `custom_start = 0` and `start_fen = NULL` (UT-APP-29 row 4), and its `content_hash` equals the `content_hash` of the PGN that `ExportPgn` writes for the stored game once re-imported (`canonical_form` omits `SetUp` and `FEN` for the standard start, UT-RUL-031); a game with the standard placement and another move counter keeps `SetUp` and `FEN` in the canonical form and has a different hash | RULE-8, IF-2, DAT-3, D-68 |
 | UT-APP-40 | Unit (error injection) | Durable prefix reaches the applier (ALG-APP-01 step 5a, RR-A-3): after an injected failure on append *k* of a multi-fact step, a spy on the channel to the store thread sees records 1 to *k*-1 handed over in order, and the `GAME` and `MOVE` rows and `GAME.journal_seq` catch up without a resume; with the applier held back and the process killed, the resume applies the same records from `seq > GAME.journal_seq` and no move is lost | NFR-2, D-65, D-82 |
-| UT-APP-41 | Unit | Core does not return `Ready` until the AnalysisWorker readiness acknowledgement is received; a worker startup failure returns no usable Core | SEQ-APP-07, DD-APP-13 | Core startup |
-| UT-APP-42 | Unit | Core shutdown closes command admission before signaling worker stop; idle worker makes no further job claims and is joined before Store close | IFP-APP-05, DD-APP-13 | Core shutdown |
-| UT-APP-43 | Unit | Shutdown during an active analysis ply either persists the complete ply before deadline or cancels without partial `MOVE_EVAL`; after the old lease expires, a new owner reclaims the job and the old owner cannot write | IFP-APP-05, DD-APP-13, Store SDD 3.11.7 | Worker shutdown with injected time and engine |
-| CT-APP-35 | Core integration | Open a usable Store with a controllable worker start; Core exposes `Ready` only after the worker readiness acknowledgement, and startup failure yields no usable Core | SEQ-APP-07, DD-APP-01, DD-APP-13 | Core lifecycle |
-| CT-APP-36 | Core integration | Begin a background ply, initiate shutdown, and prove no new claim starts; either the complete ply is persisted before deadline or cancellation leaves no partial evaluation; worker is joined before Store closes and a later owner reclaims the abandoned running job | IFP-APP-05, DD-APP-13, Store SDD 3.11.7 | Core shutdown with `FakeEngine` and temporary Store |
+| UT-APP-41 | Unit | Core does not return `Ready` until the AnalysisWorker readiness acknowledgement is received; a worker startup failure returns no usable Core (*2026-12-03, §11.9 C5: the worker handle half is `.3.95.2`; the `Core` half moves to `.3.12.6`*) | SEQ-APP-07, DD-APP-13 | Core startup |
+| UT-APP-42 | Unit | Core shutdown closes command admission before signaling worker stop; idle worker makes no further job claims and is joined before Store close (*2026-12-03, §11.9 C5: the worker handle half is `.3.95.2`; the `Core` half moves to `.3.12.6`*) | IFP-APP-05, DD-APP-13 | Core shutdown |
+| UT-APP-43 | Unit | Shutdown during an active analysis ply either persists the complete ply before deadline or cancels without partial `MOVE_EVAL`; after the old lease expires, a new owner reclaims the job and the old owner cannot write (*2026-12-03, §11.9: handle half is `.3.95.2` (C5); "the old owner cannot write" is superseded by C7: the former owner cannot end or refresh the job, and the worker writes no row after it has seen `NotOwner` or been told to stop and passed its deadline*) | IFP-APP-05, DD-APP-13, Store SDD 3.11.7 | Worker shutdown with injected time and engine |
+| UT-APP-44 | Unit | **Added 1.0.4 (§11.9 C1).** Final position is checkmate, with White mating and with Black mating: the engine spy records no search for that position; the row has `cp` empty, `mate = 0`, `best_uci` and `depth` empty, `engine_version` as for the job; the mating move has `cp_loss = 0` and no flag. Includes a resumed job whose only missing ply is the terminal one | DAT-3, ANA-3, ALG-APP-12 | Worker with fake engine and temp-directory store |
+| UT-APP-45 | Unit | **Added 1.0.4 (§11.9 C1).** Final position is stalemate, for each mover: no search for that position; the row has `cp = 0`, `mate` empty, `best_uci` and `depth` empty; the loss is scored from `W_k = 0`, including a mover who had a forced mate (blunder by the mate rule of ALG-APP-12) (*1.0.5: where the evaluation before the stalemating move is a mate score, `cp_loss` is empty, not a number scored from 0; ALG-APP-12*) | DAT-3, ANA-3, ALG-APP-12 | same |
+| UT-APP-46 | Unit | **Added 1.0.4 (§11.9 C2).** The context for a stored `imported` game with no players, mode or matchup is a finished context and `BackgroundAnalysis` is granted; a non-imported game with a missing required field still fails closed with no engine call | DAT-2, DAT-3, ANA-4, DD-APP-11, DD-APP-17 | Context provider over a temp-directory store |
+| UT-APP-47 | Unit | **Added 1.0.4 by the desk check (§11.9 C3, ruling 1).** With an injected clock: a held job is heartbeated at least every 2 s while the worker waits for the lane or a result, and after each ply; a failed heartbeat is retried at the next tick; a write in backoff does not delay it; no second Store write is outstanding and a due heartbeat goes first; on `NotOwner` no further write for the job, no `fail_job`, a later claim. How `Busy` is produced without a Store API change is `[UNV]` | DD-APP-13, Store SDD 3.11.7 | Worker with fake engine and temp-directory store |
+| UT-APP-48 | Unit | **Added 1.0.4 by the desk check (§11.9 C4).** The spy records `BackgroundAnalysis` on the background lane; after `Preempted` by an interactive request the same ply is searched again, with no row and no `fail_job` from the preemption | ANA-4, DD-APP-11, DD-APP-13 | Worker with fake engine |
+| UT-APP-49 | Unit | **Added 1.0.4 by the desk check (§11.9 C6).** Readiness is reached with no engine and with a failing enqueue, which is logged and retried; owner strings differ between instances; retry delays start at 1 s and never exceed 30 s; `stop` interrupts a backoff and an idle wait; a worker that ends unexpectedly after readiness is logged at error level. Timing provisional (`chess-a0r.3.154`) | NFR-2, DD-APP-13 | Worker handle with injected time |
+| UT-APP-50 | Unit | **Added 1.0.4 by the desk check (§11.9 C7, ruling 2).** No upsert is sent after `NotOwner` or after `stop` has passed its deadline; a resumed job that lacks only a terminal ply and has no handshake yet starts the engine, sends no search and stores its version; with the engine unavailable no row is written and the job is handled as an engine failure | DAT-3, IFP-APP-05, DD-APP-13 | Worker with fake engine and temp-directory store |
+| UT-APP-51 | Unit | **Added 1.0.5 (`chess-a0r.3.162`).** Table test of ALG-APP-12 vectors M1 to M17: stored `cp_loss` (value or empty) and flag for each | ANA-3, DAT-3, ALG-APP-12 | Unit; flag function |
+| CT-APP-35 | Core integration | Open a usable Store with a controllable worker start; Core exposes `Ready` only after the worker readiness acknowledgement, and startup failure yields no usable Core (*2026-12-03, §11.9 C5: moves to `.3.12.6`*) | SEQ-APP-07, DD-APP-01, DD-APP-13 | Core lifecycle |
+| CT-APP-36 | Core integration | Begin a background ply, initiate shutdown, and prove no new claim starts; either the complete ply is persisted before deadline or cancellation leaves no partial evaluation; worker is joined before Store closes and a later owner reclaims the abandoned running job (*2026-12-03, §11.9 C5: moves to `.3.12.6`*) | IFP-APP-05, DD-APP-13, Store SDD 3.11.7 | Core shutdown with `FakeEngine` and temporary Store |
+| CT-APP-37 | Core integration | **Added 1.0.4 (§11.9 C1). `[UNV]`, Not Run.** Export all data from a store that holds a `mate = 0` row (cp empty) and a stalemate row (`cp = 0`, mate empty), import into an empty store, and compare: both rows are identical, `0` stays a value and does not become empty, and the analysis read returns the same pair | IF-5, DAT-2, ANA-3, ALG-APP-10, ALG-APP-11 | Export/import round trip over temp-directory stores; owner is the Part B services work (`.3.13`) |
+| CT-APP-38 | Core integration | **Added 1.0.4 (§11.9 C2).** An imported game with a queued job gets one evaluation per ply and the job is marked done | DAT-2, DAT-3, ANA-4, DD-APP-13 | Worker with fake engine and temp-directory store |
 | CT-APP-01 | Core integration | Full game flows on `FakeEngine`; **spy proves zero engine queries for an in-progress Strict game, even for a hand-built analysis command** | ANA-1, GAME-1, PLY-3 | [A] §9 Core integration |
 | CT-APP-02 | Core integration | Rewind/stale ply, duplicate `MakeMove`, repeated `StartGame{game_uuid}` | GAME-3, [A] §5.6 | same |
 | CT-APP-03 | Core integration (two processes) | Second process gets `GameLeased` naming the owner; after the owner is killed it resumes at once | DAT-4 | same: lease takeover |
@@ -1578,6 +1630,8 @@ Brian Prascher confirmed D-127 (Option B) and approved CR-43 Option A (chess-a0r
 
 ### 11.7 Dated proposal of 2026-12-01 (CR-44, AnalysisWorker lifecycle; G2 review pending)
 
+*Superseded in part 2026-12-03 (v1.0.4):* G2 at `chess-4wb` is passed with conditions; see §11.9. The text below is kept. "Not yet approved" and "remains open" are history; the compare-and-set sentence is narrowed by C7, and the task boundary is amended by C5 and C8.
+
 This proposed amendment implements the CR-44 Option A scope approved by Brian Prascher and locally baselined as B10. It is **not yet approved at G2**; human gate `chess-4wb` remains open. The seven-factor architecture estimate for the bounded lifecycle clarification is blast radius 1, reversibility 1, novelty 2, regulatory 0, cost 1, data 1, coupling 2 = 8 (R1 by score); CR-44 explicitly retains a G2 human design gate, which governs before implementation. No ADR is added: the proposal changes neither public interface nor stored data and is reversible within the existing worker/Store contracts.
 
 The AnalysisWorker's readiness acknowledgement is a prerequisite to `Core Ready`, including after recovery. Its stop handle is owned by Core. Shutdown prevents new claims, permits only a complete active ply to persist before the shared deadline, otherwise cancels the active engine request, discards its incomplete response, and stops the job heartbeat. The existing Store lease and compare-and-set ownership rules make the unfinished job reclaimable without new schema or Store API behavior. Core joins the worker before dropping Store. The 5 s shutdown target remains an estimate; no success is reported while a worker can still access Store.
@@ -1617,6 +1671,171 @@ The AnalysisWorker's readiness acknowledgement is a prerequisite to `Core Ready`
 **Unchanged.** `MovePayload.think_ms` stays an integer; the payload shape, format version and codec behaviour do not change. Any further normalization or payload change returns to change control.
 
 **Verification (UT-APP-16): not run under this note.** The claim covers only the cases in the bounded matrix; report them per variant and partition. Finding chess-a0r.3.12.23 stays open until independent verification (chess-i82.4) and its authorized disposition.
+
+### 11.9 Dated note of 2026-12-03 (CR-44; G2 at `chess-4wb` passed with conditions C1 to C8; version 1.0.4)
+
+**Authority.** Brian Prascher, 2026-12-03, verbatim, relayed to the architect by the launching session: "I pass G2 at chess-4wb with conditions C1-C8 using C1 value 1." Gate `chess-4wb` is closed. The conditions are section 3 of `.pm/CHESS-4WB-recheck-2026-12-03.md`. This note writes them into this document. **The text of this note has not been desk-checked**, and `chess-a0r.3.95.2` is not to be dispatched before that check. Nothing was built or run. Where an older sentence and this note differ, this note applies; older text is kept as history. No `GATE-` ID is allocated here.
+
+#### C1 Positions with no legal move (closes the design gap of FND-4WB-01, `chess-a0r.3.148`)
+
+The worker detects "no legal move" with `chess-rules` and does not call the engine for that position. Stored `MOVE_EVAL` row (value 1, Brian's choice):
+
+| Final position | `cp` | `mate` | `best_uci` | `depth` | `engine_version` |
+|---|---|---|---|---|---|
+| Checkmate | empty | `0` | empty | empty | as for the job |
+| Stalemate | `0` | empty | empty | empty | as for the job |
+
+- **Meaning of `mate = 0`.** The side to move in the position after that ply is mated, so the mover of that ply delivered mate. Zero has no sign, so the White point-of-view sign rule (ALG-APP-12, ALG-APP-15) cannot show the winner: a reader takes it from the side to move.
+- **ALG-APP-12.** The move that delivers mate has loss 0. A move that stalemates is scored from `W_k = 0` by the existing rules, the mate rule included.
+- **How it is read.** `AnalysisService` returns `cp` and `mate` as stored; `mate = 0` is a value and is different from "no evaluation". A front-end shows it as checkmate won by the mover, never as "mate in 0 for White" by sign, and does not treat the zero as missing (for example by a truthiness test in TypeScript). Export writes the stored pair into `games.json` (ALG-APP-10) and import keeps it (ALG-APP-11). The PGN movetext of ALG-APP-10 carries no evaluation `[OBS ALG-APP-10]`. **`[UNV]`: export and import of `mate = 0` has not been checked; CT-APP-37 is planned and Not Run.** The front-end sentence is what this crate's data means; it changes no UI or CLI SDD.
+- **Store, as read.** `upsert_move_eval` refuses only a row with both `cp` and `mate` set, and the table check is the same `[OBS crates/chess-store/src/repo/analysis.rs, migrations/0001_init.sql]`. No schema or Store API change is needed. Not run.
+- **Not settled by this note.** Other documents describe `mate` as signed with a positive value for White: the store SDD `MOVE_EVAL` DDL comment, the architecture §7.2 ER comment, and the CR-9.3 wording under ANA-1 and ANA-3. None of them states what `mate = 0` means, and no UI SDD says how it is shown. This G2 condition is applied to the app SDD only. A store SDD statement, an architecture note, and a systems engineer's decision on whether ANA-1, ANA-3 or IF-5 need a note are separate work (`chess-a0r.3.161`). Whether the stored meaning is also a G3 stored-format rule is Brian Prascher's call (recheck section 3). `chess-domain` needs no change `[INF]`. *Later 2026-12-03:* G2 passed by Brian Prascher, relayed, `chess-a0r.3.161`; the meaning is now stated in requirements (ANA-1, ANA-3, IF-5 notes), architecture §7.2 and the store, UI and CLI designs; it is treated as G2, not G3. Code comments are still open.
+
+#### C2 Imported games (FND-4WB-02, `chess-a0r.3.149`)
+
+For a stored game with status `imported`, `stored_game_context` (or a worker-specific provider) yields a finished context without requiring players, mode or matchup. Any placeholder values exist only in that context; they are not stored or shown. `chess-domain` is unchanged `[INF]`. Cases: UT-APP-46, CT-APP-38.
+
+#### C3 Job heartbeat (FND-4WB-03, `chess-a0r.3.150`)
+
+While it holds a job the worker calls `job_heartbeat` at least every 2 s `ESTIMATE` on its own timer, including while it waits for the engine lane or a result, and after each ply. This replaces "the worker refreshes after every ply" (§4.12) and matches store SDD §3.11.7. On `NotOwner` it stops that job, writes nothing more for it, does not call `fail_job`, and claims again later.
+
+#### C4 Engine purpose (FND-4WB-04, `chess-a0r.3.151`)
+
+DD-APP-13 and the §4.9 worker flowchart use `EnginePurpose::BackgroundAnalysis`, which is added to the DD-APP-11 table (game finished; background lane). `Preempted` means retry the same ply.
+
+#### C5 Task split and evidence (FND-4WB-05, `chess-a0r.3.152`)
+
+- `chess-a0r.3.95.2` is all of DD-APP-13 with the ALG-APP-12 and ALG-APP-15 flags, behind a crate-private handle: `start` returns after the readiness acknowledgement; `stop(deadline)` returns after join.
+- `.3.95.2` proves the handle half of UT-APP-41 to UT-APP-43, the worker parts of UT-APP-07 and CT-APP-12, and the lease reclaim with an injected clock. The handle half is: `start` does not return before readiness and a start failure gives no handle (41); an idle worker makes no claim after `stop`, and `stop` returns after join (42); the active-ply rule and the reclaim (43). UT-APP-44 to UT-APP-46 and CT-APP-38 are worker cases and go with `.3.95.2` (architect's allocation).
+- The `Core` half of UT-APP-41 and UT-APP-42, and CT-APP-35 and CT-APP-36, move to `chess-a0r.3.12.6`.
+- Until `.3.12.6`, evidence uses the `--lib --features test-support` target and states that the normal target still fails on `dead_code` (`chess-a0r.3.12.11`). No new suppression without a written reason.
+
+#### C6 Readiness, duties and retry (FND-4WB-07, -08, -11)
+
+- **Ready** means: task running; an owner string unique to this worker instance; `enqueue_failed_once_per_start` and `enqueue_unevaluated_games` attempted. Readiness does not contact the engine and does not wait for a claim, so a missing engine never stops `Core Ready`. A failed enqueue is logged and retried, not fatal. This narrows "a worker startup failure" (UT-APP-41, CT-APP-35) to a failure to reach this state.
+- A worker that ends unexpectedly after `Ready` is logged at error level and leaves play available.
+- Store `Busy` or `Unavailable` retries with a backoff that `stop` interrupts: start at 1 s, cap 30 s (`ESTIMATE`).
+- Idle tick 5 s (`ESTIMATE`). At most one Store write outstanding.
+- **Provisional timing.** The retry and backoff timing above is provisional pending the database write retry and health proposal (`chess-a0r.3.154`, `.pm/DB-write-retry-health-proposal-2026-12-03.md`), which is **not approved**. This note adopts nothing from it. A change to the timing after that decision goes through change control.
+
+#### C7 Seams, owner checks and shutdown (FND-4WB-06, `chess-a0r.3.153`; FND-4WB-09, -10)
+
+- Add a crate-private gateway accessor for the engine version.
+- IFP-APP-05: the last owner-check claim is replaced by: "Owner checks stop a former worker from ending or refreshing the job; `upsert_move_eval` is not owner-checked, so the worker writes no row after it has seen `NotOwner` or been told to stop and passed its deadline. A duplicate upsert replaces one recomputable row." The same limit applies to "owner-checked Store operations" in DD-APP-13, to the compare-and-set sentence of §11.7 and to the last clause of UT-APP-43. The sentence of store SDD §3.11.7 covers `job_heartbeat`, `complete_job` and `fail_job` only.
+- Recommended simplification, already allowed by "may finish": on stop, drop the engine request at once; await any Store write already sent.
+- `.3.12.6` places engine pool shutdown after the worker join, and reconciles with CR-53 design §8 when CR-53 lands. CR-53 is a draft.
+
+#### C8 Integration boundary (FND-4WB-11, -12)
+
+`chess-a0r.3.12.6` stays blocked on `.3.95.3` and `.3.81.3`, as the tracker shows. Older wording that ties this work to `.3.96` or CR-45 (§11.7 context and the CR-44 package) is history. The worker's writes (each heartbeat and each upsert is one writer job) are added to the `chess-a0r.3.146` ruling or measurement. Their delay is `[INF]`, not measured.
+
+#### Points for the desk check (not decided, no condition widened)
+
+1. C3 and C6 together: a Store write can wait up to the 5 s busy timeout, the backoff cap (30 s) is longer than the 10 s lease, and only one write may be outstanding. The text does not say whether a heartbeat is retried inside a backoff, or what the worker does if the lease may have lapsed meanwhile. A lapse is then seen only as `NotOwner`.
+2. C1 and C6: `engine_version` is needed for a terminal row. If a resumed job lacks only that ply and no engine is available, the text does not say whether the accessor may start the engine or how the job ends.
+3. C3, C4, C6 and the C7 owner-check limit have no named verification case of their own. Only C1 and C2 add cases here.
+
+#### Desk check of 2026-12-03 (fresh system architect; G1 desk review, recorded as such)
+
+By reading the document and the source. Nothing was built or run. This is not a G2 pass and not an independent code review. C1 to C8 are carried into the text above without widening or narrowing the approval. This replaces "has not been desk-checked" in **Authority** and in §14. The three points are ruled as follows; each stays inside C1 to C8.
+
+**Ruling 1 (point 1; C3 with C6).**
+- The heartbeat timer (C3) and the retry backoff (C6) are separate. The backoff spaces retries of the call that failed. It never delays a heartbeat. A heartbeat that fails `Busy` or `Unavailable` is tried again at the next 2 s tick, without backoff. While no job is held, only C6 applies.
+- One write is outstanding at most (C6). A heartbeat that comes due during another write is sent when that write returns, ahead of any retry. Due ticks do not pile up. A gap can therefore exceed 2 s by the length of a blocked write.
+- The worker does not judge a lapsed lease from its own clock and does not drop the job or a computed result for that reason. The next heartbeat decides: success means it still holds the job; `NotOwner` is handled as in C3.
+- A worker whose lease lapsed may still send one row before it sees `NotOwner`. The row is the recomputable row of C7.
+
+**Ruling 2 (point 2; C1 with C7).** The version accessor uses the handshake report of the analysis engine when one exists. When none exists, it may start the engine and complete the handshake. That sends no position and no search, so it is not a call for the terminal position (C1), and it happens only while a job is held, so readiness is unaffected (C6). If start or handshake fails, no row is written for the ply, no version is invented or copied from another row, and the job is handled as any engine failure (DD-APP-13).
+
+**Ruling 3 (point 3).** UT-APP-47 to UT-APP-50 (§8) name the evidence already required for C3, C4, C6 and C7. They go with `chess-a0r.3.95.2`.
+
+**Author's readings, accepted:** the front-end sentence under C1 (it binds no UI or CLI SDD); the handle half of UT-APP-41 to UT-APP-43 (C5); UT-APP-44 to UT-APP-46 and CT-APP-38 with `.3.95.2`; CT-APP-37 with `.3.13` (the `.3.13` acceptance does not list it yet); the narrowing of "worker startup failure" under C6; the provisional timing note; "used by `AnalysisWorker` only" in DD-APP-11.
+
+**Open, outside C1 to C8 (`chess-a0r.3.162`, Brian Prascher's decision).** ALG-APP-12 does not say what `cp_loss` is stored when the evaluation before or after a move is a mate score, other than the mating move (C1). `chess-a0r.3.95.2` is not to be dispatched before this is answered.
+
+*Answered 2026-12-03 (v1.0.5).* Brian Prascher, relayed by the launching session, reply "A" to the architect's recommendation, recorded on `chess-a0r.3.162`. Written into ALG-APP-12 with vectors M1 to M17 and UT-APP-51. It also narrows the C1 bullet "scored from `W_k = 0`": that gives a number only when the evaluation before the move is not a mate score. The sentence above holding back dispatch no longer applies.
+
+### 11.10 Dated amendment of 2026-12-05 (CR-59, public `Core` API; G2 by Brian Prascher, relayed; text by the Architect stance; not reviewed; not built)
+
+Source: `.pm/CORE-public-api-proposal-2026-12-04.md`. Where this section differs from IFP-APP-01, DD-APP-01, ST-APP-1 or SEQ-APP-07, this section governs. No requirement statement changes. Verification below is planned, **Not Run**.
+
+**Approval record** (Brian Prascher, 2026-12-05, verbatim from the tracker comments).
+
+| Bead | Words | Recorded reading |
+|---|---|---|
+| `chess-a0r.3.172` | "Sorry, option A and I pass G2 to ask me to reopen after a recovery that can't finish starting (chess-a0r.3.172)" | G2 for question 4, option A, on "option A", "I pass G2" and the bead id: record the missing startup definitions (error types, startup settings including front-end kind) as an amendment; allow one standard async stream library, after security and licence vetting, only if the event stream needs it. The trailing wording is copied from the `.174` approval |
+| `chess-a0r.3.173` | "I pass G2 to build the basic command interface first (chess-a0r.3.173)." | Proposal 1c, the split of `.3.14` into `.3.14a` and `.3.14b` (labelled option B in the 1c table; the tracker comment calls it "Option A of ... 1c", after the "A" reply to question 1) |
+| `chess-a0r.3.174` | "I pass G2 to ask me to reopen after a recovery that can't finish starting (chess-a0r.3.174)" | Proposal item 2, option A |
+| `chess-a0r.3.175` | "A, I pass G2 to ask me to reopen after a recovery that can't finish starting (chess-a0r.3.175)" | G2 for question 3, option A (proposal item 3), on the "A" and the bead id; the sentence text is copied from the `.174` approval. The reading was stated back to Brian for correction |
+
+**1. Startup definitions (IFP-APP-01).**
+
+| Type | Definition |
+|---|---|
+| `CoreConfig` | `{data_dir: DataDirChoice, build_version: String, front_end: FrontEndKind}`. No timeout fields: the §4.12 values stay constants |
+| `FrontEndKind` | `{Cli, Server, Desktop}`. Names the front-end that opened the core; the core needs it for `StoreOptions.process.kind` |
+| `OpenError` | `Blocked(BlockReason)`, `StoreUnavailable{cause}`, `Internal{id}`. `BlockReason {SchemaTooNew{db_version, app_version}, OtherVersionRunning{version, kind}, BackupFailed{cause}}`. No field carries a path, SQL text or a lower-crate type |
+| `StoreProblem` | `{Missing, Corrupt}`, mapped from the existing `RecoveryProblem` |
+| `ConfigError` | `NoDataDir`: no flag, no `CHESS_DATA_DIR` and no `HOME` |
+| `CoreState` | `Ready`, `NeedsRecovery(StoreProblem)`, `Closed` (item 2) |
+| `BuildInfo` | As in IFP-APP-01. The `protocol_version` constant arrives with the protocol module |
+
+`Trust`, `FrontEndSession`, `EventStream` and `ProtocolError` are protocol work and are not defined here. If, and only if, `EventStream` needs it, one standard async stream library may be added to `chess-app` (the proposal's candidate is the `futures` `Stream` trait), after security and licence vetting. None is added or vetted by this amendment. The `EngineFactory` difference between code and design (proposal 1b, G1) is **not** covered.
+
+**2. Recovery succeeds but the following start fails** (`CreateFreshStore` and `RestoreBackup`). The core closes: the command returns `StoreUnavailable{cause}` telling the user to close and reopen; the state becomes `Closed`; later commands are refused. The log records that the recovery succeeded, including the set-aside report, which would otherwise be lost on this path. The next `open_default` runs the normal start, and the roster step completes itself. ST-APP-1 gains: `NeedsRecovery --> Closed` on this event. `ApplyDataImport` is not covered here (it waits for `chess-a0r.3.13`).
+
+**3. First-launch computer roster.** The roster step creates the computer Players with the Store method `insert_roster_if_none` (SDD-chess-store §7.5), which inserts only if no computer Player exists, in one atomic step. If another process inserted first, nothing is inserted and `open` continues. A failure still aborts `open` with `StoreUnavailable` and leaves no half roster. Other computer-Player creation is unchanged.
+
+**4. Build order (plan direction).** The basic command interface is built before part B. `.3.14a`, before `chess-a0r.3.13`: `protocol` `Command`, `Reply`, `Query`, `Event` and `ProtocolError` for part A items only, `FrontEndSession` `execute`, `query` and `subscribe*`, the dispatcher and `EventStream`. `.3.14b`, after `.3.13`: `ts-rs`, FF-1 and the part B items. A clean normal build after `.3.14a` is expected, not measured `[INF]`; errors that only part B can clear are reported, and no `allow` is added and no `pub` is widened to hide them. The task split itself needs a program-manager plan change.
+
+**Planned verification (Not Run).**
+
+| ID | Level | Case |
+|---|---|---|
+| UT-APP-52 | Unit | Each store open failure maps to its `OpenError`, `BlockReason` or `StoreProblem` value, with no path, SQL text or lower-crate type in any field; no data directory gives `ConfigError::NoDataDir`; each `FrontEndKind` reaches `StoreOptions.process.kind` |
+| UT-APP-53 | Unit | For `CreateFreshStore` and for `RestoreBackup`: a roster insert that fails after a successful recovery returns `StoreUnavailable`, leaves state `Closed`, refuses the next command and logs the recovery and set-aside report; the next open reaches `Ready` with 25 computer Players |
+| CT-APP-39 | Core integration | Two cores opening the same new data directory together both open, and exactly 25 computer Players exist |
+
+*Dated note 2026-12-05 (FIND-CR59-09):* Brian Prascher confirmed the recorded readings on 2026-12-05: `chess-a0r.3.175` ("confirm my .3.175 answer as stated", comment on that bead) and `chess-a0r.3.172` (reply "A", comment on that bead). Any text here showing either reading as only stated back is superseded.
+
+#### 11.10.1 Review additions of 2026-12-05 (`docs/engineering/review-cr59-app-interface.md`, FIND-CR59-02 to -07; not re-reviewed, not built)
+
+**Teardown and refusal (item 2; FIND-CR59-02).** This path reaches `Closed` without a `shutdown` call. Before the failing command replies, the core stops whatever the failed start had created (sessions, worker, engine), stops the process heartbeat and releases its process registration as `shutdown` does, drops the Store handle so that every lock it holds is released, and flushes the log. A later `open_default`, in the same process or another, can then open the directory. In `Closed`, every later command, recovery commands included, and every query is refused with the refusal a closed core already gives (crate-private `Refused::Closing`); its protocol error is open (question Q-CR59-1). `state()` returns `Closed`; a later `shutdown` returns at once.
+
+**Open error mapping (item 1; FIND-CR59-04).** Field types: `db_version`, `app_version`: `u32`. `version`, `kind`: `String`, as the Store reports them (`kind` is `cli`, `server` or `desktop` for known front-ends). `id`: the correlation id of the diagnostic log (`CorrelationId`). `StoreUnavailable.cause`: an app-owned enum `{DiskFull, ReadOnly, Permission, Io(std::io::ErrorKind), Busy, InUse, DurabilityUnsupported{errno: i32}}`. `BackupFailed.cause`: an app-owned enum `{TargetExists, Io(std::io::ErrorKind), CopyFailed, VerifyFailed}`.
+
+| Failure during open | Result |
+|---|---|
+| `StoreError::Missing`, `Corrupt` | not an error: `Core` in `NeedsRecovery(Missing)` or `NeedsRecovery(Corrupt)` |
+| `SchemaTooNew{db, app}` | `Blocked(SchemaTooNew{db_version: db, app_version: app})` |
+| `BackupFailed{cause}` | `Blocked(BackupFailed{cause})`, same-named cause |
+| `OtherVersionRunning{version, kind}` | `Blocked(OtherVersionRunning{version, kind})` |
+| `Unavailable{cause}` | `StoreUnavailable{cause}`, same-named cause |
+| `Busy` | `StoreUnavailable{Busy}` |
+| `Exclusive{..}` | `StoreUnavailable{InUse}` |
+| `DurabilityUnsupported{path, errno}` | `StoreUnavailable{DurabilityUnsupported{errno}}`; the path is not carried |
+| Any other `StoreError`, a roster generation failure, a worker start failure, a failed life-cycle task | `Internal{id}`, logged under that id |
+
+A failed roster insert follows the rows above for its `StoreError`.
+
+**Verification means (FIND-CR59-03, -05; planned, Not Run).**
+
+- UT-APP-52 checks each row of the mapping table.
+- UT-APP-53 fault: a Store `test-support` failpoint `roster.before_commit` inside `insert_roster_if_none`, set to fail once with an I/O error through the `FaultPlan` in the test host's `store_options()`; no Store seam is added `[UNV]`. `RestoreBackup` fixture: a valid backup of a store that holds no computer Player (made before any roster step). Added checks: after the failing reply the process registration and locks are released; the next command, a second recovery command and a query each get `Refused::Closing`; `state()` is `Closed`; `open_default` in the same process then reaches `Ready` with 25 computer Players.
+- UT-APP-53's log checks need the DD-APP-16 log. `diag.rs` is absent today, so those checks cannot run until it is built, and a public `open_default` without it is a recorded deviation, not complete (proposal 1c).
+- CT-APP-39: the two test hosts wait on a shared two-party barrier in `roster_seed()` and return different seeds, so both cores reach the insert together.
+
+**Build order addition (item 4; FIND-CR59-07).** At `.3.14a`, the existing `#[allow(dead_code)]` on `EnginePurpose` (`gateway.rs`) is removed or given a written reason.
+
+**SEQ-APP-07 change.** In the "store usable" branch the first-launch step calls `insert_roster_if_none`; a `false` result continues to the worker start. When the same steps run after `CreateFreshStore` or `RestoreBackup` and fail, the core tears down as above and ends `Closed`.
+
+**Question for Brian or the `.3.14a` G2 review (not decided).** Q-CR59-1: what protocol error should a front-end receive for a command or query sent to a closed core? The §6 catalogue has none for this. Options: (a) repeat `StoreUnavailable{cause}` with the "close and reopen" message; (b) a new "core closed" error, also used after `shutdown`.
+
+**Q-CR59-1 answered 2026-12-05** (Brian Prascher, G2, comment on `chess-a0r.3.174`; inner quotation marks shown single): "I pass G2 for Q-CR59-1 option B: add a 'core closed' error, also used after shutdown." Option B. This replaces "its protocol error is open" and the question above. A new protocol and catalogue error `CoreClosed` ("core closed", no fields; identifier and wire form to be fixed with the protocol types at `.3.14a`) is added to §6. A command or query sent to a core in `Closed` gets it, whether `Closed` was reached by `shutdown` or by item 2; the crate-private `Refused::Closing` maps to it for `Closed`. The command whose following start failed still returns `StoreUnavailable{cause}`. Refusal while `ShuttingDown` is not changed by this answer.
+
+| ID | Level | Case |
+|---|---|---|
+| UT-APP-54 (planned, Not Run) | Unit | After `shutdown`, and after a recovery whose following start failed, a command, a recovery command and a query each get `CoreClosed` |
 
 ## 12 Risks, assumptions, not analyzed
 
@@ -1695,6 +1914,10 @@ No approval of this document is claimed. The approval of the decisions is cited 
 
 | Version | Date | Change |
 |---|---|---|
+| CR-59 public `Core` API | 2026-12-05 | G2, Brian Prascher, relayed (`chess-a0r.3.172` to `.175`). Adds §11.10: startup definitions, close-and-reopen after a recovery that cannot finish starting, atomic first-launch roster, build order. UT-APP-52, UT-APP-53, CT-APP-39 (planned, Not Run). Not reviewed, not built. |
+| CR-59 review additions | 2026-12-05 | Adds §11.10.1 (FIND-CR59-02 to -07), the `CoreClosed` error (Q-CR59-1 option B, G2, Brian Prascher, `chess-a0r.3.174`) and UT-APP-54 (planned, Not Run); records the `.172` and `.175` confirmations; §6 pointer (FIND-CR59-08 to -10). Not re-reviewed, not built. |
+| 1.0.4 CR-44 G2 conditions | 2026-12-03 | G2 at `chess-4wb` passed by Brian Prascher with conditions C1 to C8, C1 value 1 (relayed). Adds §11.9 and dated pointers in IFP-APP-05, §4.9, §4.12, ALG-APP-12, DD-APP-11 (`BackgroundAnalysis` row), DD-APP-13, DD-APP-17, §8 and §11.7. Adds UT-APP-44 to UT-APP-46, CT-APP-37 and CT-APP-38 (planned, Not Run). No public protocol, Store API, schema or code change. The stored meaning of `mate = 0` is not yet stated outside this SDD (`chess-a0r.3.161`). **Text not desk-checked; not independently reviewed.** *Later the same day:* desk-checked by a fresh system architect (G1 desk review; §11.9): three open points ruled, UT-APP-47 to UT-APP-50 added (planned, Not Run), one gap outside C1 to C8 open (`chess-a0r.3.162`) |
+| 1.0.5 Mate-score centipawn loss | 2026-12-03 | Brian Prascher's answer on `chess-a0r.3.162` (relayed, reply "A"): ALG-APP-12 dated note with vectors M1 to M17; UT-APP-51 (planned, Not Run); pointers in UT-APP-07, UT-APP-45, DD-APP-13 and §11.9. No schema, Store API, protocol, requirement or code change. Written by the desk-checking architect; **not independently reviewed** |
 | CR-54 restore wording amendment | 2026-12-03 | `chess-a0r.3.135`; Brian Prascher, 2026-12-03, relayed, "4. Yes, amend them" (`chess-a0r.3.138`). Dated amendment in §11.6: `RestoreBackup` refusal limited to interruptions after `store.id` has moved. Text only; not verified at App level; no Mermaid changed; not independently reviewed |
 | CR-54 reduced recovery scope | 2026-12-02 | `chess-a0r.3.114.2`, baseline B16; Brian Prascher, G2 at `chess-ama`, 2026-12-02, relayed (`chess-a0r.3.125`). §11.6: CR-49 paragraphs superseded and replacement text added (D-158). Both CR-51 sections, their review part included, marked superseded. §11.8 (CR-48) unchanged; it agrees with architecture §9 FF-3. Not built, not verified; applied text not yet independently reviewed. No Mermaid changed |
 | CR-49 alignment draft | 2026-12-02 | B14 `chess-a0r.3.101.2`: DAT-8 recovery observable and Store/App trace added after CR-43 confirmation; independent review and G2/G3 pending. No interface or UI implementation approval. |
