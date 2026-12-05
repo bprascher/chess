@@ -46,9 +46,11 @@ An offline, single-machine chess application for macOS with three front-ends (te
 
 | Document | Contents |
 |---|---|
-| [docs/requirements.md](docs/requirements.md) | Requirements (baseline v1.0, Amendment 8) with verification test cases, TBD register, out-of-scope list, and decision log |
+| [docs/requirements.md](docs/requirements.md) | Requirements (baseline v1.0, Amendment 8) with verification test cases, TBD register and out-of-scope list |
+| [docs/requirements-changelog.md](docs/requirements-changelog.md) | Requirements amendment history and the Decision Log |
 | [docs/test-strategy.md](docs/test-strategy.md) | Test levels, focus areas, determinism, quality gates |
-| [docs/architecture.md](docs/architecture.md) | Architecture (baseline v1.0, amendment 8 with addenda A to F): principles, code organisation, core, protocol, front-ends, persistence and move journal, offline operation, packaging, traceability, decisions and decision log, risks, open questions, next steps |
+| [docs/architecture.md](docs/architecture.md) | Architecture (baseline v1.0, amendment 8 with addenda A to F): principles, code organisation, core, protocol, front-ends, persistence and move journal, offline operation, packaging, traceability, decisions, risks, open items, implementation order |
+| [docs/architecture-changelog.md](docs/architecture-changelog.md) | Architecture amendment history, dated decision log and the Amendment 8 record |
 | [docs/use_cases/README.md](docs/use_cases/README.md) | Use cases UC-1 to UC-29 (baselined v1.0): summary, use-case diagram, requirement and function coverage, issue resolution |
 | [docs/functional_decomp.md](docs/functional_decomp.md) | Functional decomposition (baselined v1.0): function hierarchy, allocation to architecture blocks, requirement-to-function matrix |
 | [docs/engineering/SWE-001-engagement-profile.md](docs/engineering/SWE-001-engagement-profile.md) | Software engineering profile: criticality, coding standard, design approvers, toolchain, assumptions |

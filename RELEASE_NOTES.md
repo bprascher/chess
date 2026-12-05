@@ -1,5 +1,17 @@
 # Release Notes
 
+## Documents: requirements and architecture cleanup (CR-60): 2026-12-05
+
+History moved out of the two documents into change logs. No requirement statement, verification case, architecture decision, ID or approval changed. Requested by Brian Prascher (`chess-a0r.3.188`).
+
+- `docs/requirements-changelog.md` (new): amendment narratives, change-history table, baseline-v1.0 state summary, long status cell and the Decision Log. New decision entries are added there.
+- `docs/architecture-changelog.md` (new): opening history, §10.3, §10.4, §11.2, §11.4 (the Amendment 8 record), the earlier §13 notes, and closed rows and answered questions from §14. Section numbers are kept.
+- `docs/architecture.md`: the §3.2 diagram now shows `shakmaty` only, as D-93 decided. §10.1 notes that the CR-58 requirements are not yet allocated.
+
+Checks: no requirement or decision ID lost; links and anchors to the four files resolve; the 14 architecture Mermaid diagrams parse; the crate-edge check and the `chess-store` drift guard (2 tests) pass. The full gate was not run.
+
+Not done: dated amendment notes inside requirement entries and architecture sections were left in place, and no independent requirements or architecture review has been held.
+
 ## Design: chess-engine cancel note (chess-a0r.3.145): 2026-12-05
 
 - G0 additive dated note in SDD-chess-engine 3.10.9: scope of `stop()` on an analysis handle. The code fix passed a G1 desk review by the system-architect agent (docs/engineering/review-chess-engine-cancel.md).
