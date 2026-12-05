@@ -31,3 +31,4 @@ Brian approved starting on a copy ("B"). `docs/architecture.md` is unchanged. B2
 - Source lines not found verbatim in the two files: 1 (expected: the closing "Decisions are logged" line, kept without its bullet dash).
 - Not done: amendment notes inside requirement entries (about 102 KB of marked lines, rough match) are untouched; the Decision Log (166 KB) stays in place (decide whether it moves); status wording and baseline statement need checking; inbound links; independent requirements review.
 - Copied from the working tree, which holds uncommitted edits to `docs/requirements.md` from the December 5 Codex session. If that file changes, rerun before applying.
+Applied to the live files 2026-12-05; superseded. See HANDOFF section 15.
