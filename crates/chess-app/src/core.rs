@@ -84,6 +84,8 @@ pub(crate) enum Refused {
     NeedsRecovery(RecoveryProblem),
     #[error("the core is shutting down")]
     Closing,
+    #[error("the core is closed")]
+    Closed,
     /// A recovery command on a usable store.
     #[error("the store does not need recovery")]
     NotInRecovery,
@@ -107,7 +109,8 @@ pub(crate) enum LifecycleError {
 
 fn permits(phase: Phase, class: CommandClass) -> Result<(), Refused> {
     match (phase, class) {
-        (Phase::ShuttingDown | Phase::Closed, _) => Err(Refused::Closing),
+        (Phase::ShuttingDown, _) => Err(Refused::Closing),
+        (Phase::Closed, _) => Err(Refused::Closed),
         (Phase::Ready, CommandClass::CreateFreshStore | CommandClass::RestoreBackup) => {
             Err(Refused::NotInRecovery)
         }
@@ -122,6 +125,19 @@ fn permits(phase: Phase, class: CommandClass) -> Result<(), Refused> {
 /// Held while a command runs. Shutdown waits for every admission to be dropped.
 pub(crate) struct Admission {
     _open: OwnedRwLockReadGuard<()>,
+}
+
+/// The registry can be borrowed while this command is admitted. The registry reference is
+/// released before the admission so shutdown can drop the last Store handle.
+pub(crate) struct SessionAdmission {
+    registry: Arc<SessionRegistry>,
+    _admission: Admission,
+}
+
+impl SessionAdmission {
+    pub(crate) fn registry(&self) -> &SessionRegistry {
+        &self.registry
+    }
 }
 
 struct Running<H: Host> {
@@ -235,11 +251,19 @@ impl<H: Host> Lifecycle<H> {
         Ok(Admission { _open: open })
     }
 
-    /// The live session registry, for the caller that holds an admission.
-    pub(crate) async fn sessions(&self, _admitted: &Admission) -> Option<Arc<SessionRegistry>> {
+    /// Admit an ordinary command that needs the live session registry.
+    pub(crate) async fn admit_sessions(&self) -> Result<SessionAdmission, Refused> {
+        let admission = self.admit(CommandClass::Ordinary).await?;
         match &*self.inner.parts.lock().await {
-            Parts::Running(running) => Some(Arc::clone(&running.sessions)),
-            Parts::Recovery(_) | Parts::Gone => None,
+            Parts::Running(running) => Ok(SessionAdmission {
+                registry: Arc::clone(&running.sessions),
+                _admission: admission,
+            }),
+            Parts::Recovery(recovery) => {
+                let crate::recovery::RecoveryState::NeedsRecovery(problem) = recovery.state();
+                Err(Refused::NeedsRecovery(problem))
+            }
+            Parts::Gone => Err(Refused::Closing),
         }
     }
 
@@ -284,9 +308,8 @@ impl<H: Host> Lifecycle<H> {
             let Parts::Recovery(recovery) = &*parts else {
                 return Err(Refused::NotInRecovery.into());
             };
-            let process = inner.host.store_options().process;
             let (report, opened) = recovery
-                .restore_and_open_store(confirmed, backup, &process.kind, &process.build_version)
+                .restore_and_open_store(confirmed, backup, inner.host.store_options())
                 .await?;
             let running = start(&inner.host, opened).await?;
             *parts = Parts::Running(Box::new(running));

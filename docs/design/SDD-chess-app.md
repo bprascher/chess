@@ -1850,6 +1850,24 @@ This supersedes "1b is not covered" above. No new design: the 2026-11-11 dated n
 
 This supersedes "desk review pending" and "not re-reviewed" in the headings above. Build and tests remain Not Run.
 
+#### 11.10.3 Factory-supplied shutdown handle for `Core::open` (CR-59, 2026-12-05)
+
+Brian Prascher approved option A at G2 on 2026-12-05. His answer, recorded verbatim in `chess-a0r.3.187`, was “A. Approve the factory-supplied shutdown handle (Recommended)”. This resolves the shutdown contract left open at the end of §11.10.2. The options are recorded in [the decision note](../../.pm/CR-59-core-shutdown-decision-2026-12-05.md).
+
+The test-support `EngineFactory` has one required synchronous, object-safe method that returns an App-owned shutdown handle. The handle is awaitable by Core and is tied to the same factory that supplies its engines. For a real factory it delegates to the shutdown of that factory’s `EnginePool`, including its existing quit, grace and kill behavior. For a fake factory it completes without controlling an engine process. `Seams` keeps its existing fields and `Arc<dyn EngineFactory>` remains valid. Under D-121 and §11.10.2, `computer_side` and `analysis` still return `Result<AppEngine, EngineError>`, and `AppEngine` has its two approved variants. The handle adds no `chess-engine` API or dependency. The production `open_default` entry point is unaffected by the change to the test-support interface.
+
+Core closes admission and stops and joins the worker and session actors under IFP-APP-05 and §11.9. It then awaits engine shutdown before releasing the Store. The existing shutdown deadline policy and failure reporting still apply. The handle introduces no separate timeout, retry, or protocol error. A failed lifecycle task must not be reported as a clean shutdown. Its reporting remains part of the existing `.3.178` condition. The handle and its await do not change the public shape of `Core::shutdown`.
+
+**Planned verification (Not Run).**
+
+| Check | Expected result |
+|---|---|
+| Factory build and engine selection | Compile the injected Core with `Arc<dyn EngineFactory>` under `test-support`, and the normal App target without it. Preserve the two-variant engine-contract checks required by §11.10.2. |
+| Real pool ownership and order | Start a real pool through the injected factory using the engine test process. Observe that the worker and session actors have joined before shutdown starts on that same pool, that Core waits for its completion, and that the Store remains available to Core until then and is released afterward. Exercise the pool’s existing grace and kill behavior with a process that does not quit. |
+| Fake and lifecycle failure reporting | Verify the fake shutdown handle completes without an engine process and the Core lifecycle reaches `Closed` in order. Exercise the existing shutdown-task failure condition and verify the failure is not reported as a clean completion. |
+
+Independent review of this amendment and implementation evidence remain pending.
+
 ## 12 Risks, assumptions, not analyzed
 
 ### 12.1 Risks
@@ -1927,6 +1945,7 @@ No approval of this document is claimed. The approval of the decisions is cited 
 
 | Version | Date | Change |
 |---|---|---|
+| CR-59 factory-supplied shutdown handle | 2026-12-05 | §11.10.3 records Brian Prascher’s G2 option A (`chess-a0r.3.187`) for `Core::open` through the test-support factory. Existing shutdown order, failure reporting and deadline policy apply. Independent review pending. Verification Not Run. |
 | CR-59 public `Core` API | 2026-12-05 | G2, Brian Prascher, relayed (`chess-a0r.3.172` to `.175`). Adds §11.10: startup definitions, close-and-reopen after a recovery that cannot finish starting, atomic first-launch roster, build order. UT-APP-52, UT-APP-53, CT-APP-39 (planned, Not Run). Not reviewed, not built. |
 | CR-59 review additions | 2026-12-05 | Adds §11.10.1 (FIND-CR59-02 to -07), the `CoreClosed` error (Q-CR59-1 option B, G2, Brian Prascher, `chess-a0r.3.174`) and UT-APP-54 (planned, Not Run); records the `.172` and `.175` confirmations; §6 pointer (FIND-CR59-08 to -10). Not re-reviewed, not built. |
 | 1.0.4 CR-44 G2 conditions | 2026-12-03 | G2 at `chess-4wb` passed by Brian Prascher with conditions C1 to C8, C1 value 1 (relayed). Adds §11.9 and dated pointers in IFP-APP-05, §4.9, §4.12, ALG-APP-12, DD-APP-11 (`BackgroundAnalysis` row), DD-APP-13, DD-APP-17, §8 and §11.7. Adds UT-APP-44 to UT-APP-46, CT-APP-37 and CT-APP-38 (planned, Not Run). No public protocol, Store API, schema or code change. The stored meaning of `mate = 0` is not yet stated outside this SDD (`chess-a0r.3.161`). **Text not desk-checked; not independently reviewed.** *Later the same day:* desk-checked by a fresh system architect (G1 desk review; §11.9): three open points ruled, UT-APP-47 to UT-APP-50 added (planned, Not Run), one gap outside C1 to C8 open (`chess-a0r.3.162`) |
