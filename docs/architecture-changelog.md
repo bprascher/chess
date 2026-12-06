@@ -1267,3 +1267,62 @@ While any item that marks the earlier store as lost remains, `Store::open` does 
 ### 3.2 note replaced when the diagram was corrected
 
 *Addendum H (2026-11-09, D-93): the box "shakmaty + pgn-reader (D-3)" above is history. `chess-rules` has its own PGN tokenizer and `pgn-reader` is not a dependency; `shakmaty` is the only upstream chess crate. The diagram is not edited.*
+
+
+---
+
+## CR-60 consolidation record for revision 1
+
+Draft against `cdc6cea`. These excerpts preserve superseded inline wording from the architecture description as of that commit. The accepted decision rows in §11 remain the decision record.
+
+### PGN dependency and interfaces
+
+D-3's original wrapper choice is in §11. D-93 (Addendum H, 2026-11-09) keeps that decision's `shakmaty` part and supersedes the `pgn-reader` part. The prior §3.3 entry said:
+
+> Wraps `shakmaty` + `pgn-reader` (GPL-3.0, already perft-verified) rather than writing move generation from scratch (D-3, AGREED). *Addendum H (D-93, 2026-11-09): the PGN reader is an in-crate tokenizer and `pgn-reader` is not a dependency; read "wraps `shakmaty` + `pgn-reader`" as history. D-90: `CANONICAL_FORM_VERSION = 1` is exported next to `canonical_form` and `v1` is frozen.*
+
+The Rust baseline in §3.4 previously attributed the Rust 1.97 floor to both `shakmaty` and `pgn-reader`. The baseline lookup row was:
+
+| Component | Baseline version | Published | Notes |
+|---|---|---|---|
+| `shakmaty` / `pgn-reader` | **0.30.2** / **0.29.1** | 2026-10-07 | D-3. Step-1 dependencies; pre-1.0 versions, so the minor version is pinned and API drift is absorbed inside `chess-rules`. *Addendum H (D-93): `pgn-reader` is not a dependency; the PGN reader is in-crate. The row stays as the record of what was looked up.* |
+
+The previous provider and interface wording in §5.7 was:
+
+> `chess-rules` (wrapping `pgn-reader`/`shakmaty`) → `ImportExportService`, `GameSetupService`, `AnalysisService` | Pure functions. *Addendum H (D-93, D-95): the reader is the in-crate tokenizer, not a `pgn-reader` wrapper; the interface (pure functions, streaming, per-game errors) is unchanged, and each imported `PgnGame` carries a `warnings` list.*
+
+The earlier §5.7 import wording applied the fallback per game:
+
+> **Import (IF-2):** multi-game files; UTF-8, falling back to Latin-1 per game; comments, NAGs, and variations kept; files over 10 MB rejected (TBD-25, `ESTIMATE`; the archive has its own, separate limit, §5.2).
+
+D-96 (Addendum I, 2026-11-09, OQ-29) superseded the whole-game fallback and once-per-game warning. Per-payload decoding keeps valid UTF-8 text intact in mixed-encoding files. Those imports can have different canonical text and hashes from the earlier reading. D-97 retained canonical form version 1 before the first release. The original rationale and reported differential evidence remain in the D-96 decision row.
+
+### Store file primitives and the durability probe
+
+The earlier §3.4 proposal and its dated OQ-14 closure were:
+
+> **Deferred (spike first).** File locking and `F_FULLFSYNC` (review row D-7): the standard library may already provide `flock` (`File::lock`) and a full sync on macOS; this is `[UNV]`. A 30-minute spike on the target toolchain decides. A safe wrapper crate is added only if the standard library is not enough, and `libc` last, with one documented `unsafe` module (OQ-14). **Closed 2026-11-09 (Addendum J, D-107; OQ-14 spike accepted by Brian, chess-a0r.3.1; evidence [engineering/spike-oq14-fsync-flock.md](engineering/spike-oq14-fsync-flock.md), `[OBS]` std source and `[RAN]` on rustc 1.99.1, aarch64-apple-darwin, APFS):** *File primitives.* The standard library provides all of them on macOS: advisory locks (`File::lock`, `try_lock`, `unlock`: `flock`), full sync (`File::sync_all` and `sync_data`: both `fcntl(F_FULLFSYNC)` on Apple targets, with no fallback to `fsync`), truncation (`File::set_len`: `ftruncate`), directory sync (`File::open(dir)?.sync_all()`) and a no-replace rename by `std::fs::hard_link` then `remove_file`. `chess-store` adds no `libc` or `rustix` dependency and no `unsafe`. The only crate for this area is `crc32fast` (CRC-32/ISO-HDLC; check value 0xCBF43926 verified). Not shown by the spike: power-loss durability, an unsupported volume, a network volume, `SIGSTOP` of a lock holder, the bundled SQLite `json_valid` check (spike item S1, still open until the first `chess-store` `Cargo.toml` entry; note that NULL passes `CHECK (json_valid(x))`).
+
+The earlier §5.5 durability error description was:
+
+> *Amd 8 (D-71, additive; APPROVED by Brian, 2026-11-04).* The data directory is on a volume where `fcntl(F_FULLFSYNC)` fails with `ENOTSUP` or `ENOTTY`, so "no completed move is lost" (NFR-2) cannot be promised there. The store refuses to open it and writes nothing
+
+The earlier §7.1 volume check was:
+
+> **Volume check: refuse, do not downgrade (Amd 8, D-71; APPROVED by Brian, 2026-11-04; his decision at G-1, BP-014).** On open, before the store accepts any write, it probes the data directory with `fcntl(F_FULLFSYNC)` on a file it owns there (`store.id` or a scratch file in the directory). If the call fails with `ENOTSUP` or `ENOTTY`, the store **refuses to open** the directory and returns `DurabilityUnsupported{path, errno}` (§5.5). It does not fall back to `sync_all`: that would weaken NFR-2 silently, and TBD-23 stays closed at 0 moves lost. This replaces the fallback in the store design's ASM-ST-4. A `F_FULLFSYNC` failure of that kind later, at a journal append, is a write failure: the move is not made and the user sees `JournalWriteFailed{cause}` (existing).
+
+The earlier ASM-11 row in §14 was:
+
+| ID | Type | Assumption or open item | Status and closing step | Affects |
+|---|---|---|---|---|
+| ASM-11 | Assumption (added 2026-11-04, Amendment 8, approved text; the assumption itself is still open) | `fcntl(F_FULLFSYNC)` can be probed on a file in the data directory at open, and an unsupported volume answers `ENOTSUP` or `ENOTTY` [UNV]; the default directory on the internal APFS volume passes | **Open.** Owner: core developer. Closing step: CT-ST-001 and the OQ-14 spike on the target toolchain *Update 2026-11-09 (Addendum J):* the OQ-14 spike `[RAN]` shows `File::sync_all` is `fcntl(F_FULLFSYNC)` on Apple targets with no fallback, and that the one failure observed (a non-regular file, `/dev/null`) was `ENODEV` (19), not `ENOTSUP` or `ENOTTY`. The proposal to refuse on any probe error is for Brian (§11.4.18, item 1); D-71 is not edited. | D-71 |
+
+D-109 (Addendum K, 2026-11-09) changed the startup probe to refuse on any `sync_all` error. D-122 (Addendum L, 2026-11-11) confirmed which scratch-file errors remain `Unavailable{cause}`. The D-107 evidence limits and ASM-11 remain open in the current description.
+
+### D4 proposal disposition
+
+The 2026-11-25 proposal note remains in §11.4.23. The previous summary in §14 was:
+
+> **Proposed, not rows of §11:** D-154 to D-157 (one claim per game for D4 resume, startup and close) were recorded as proposed in a dated note of 2026-11-25, now in the [change log](architecture-changelog.md), §11.4.23. See [d4-resume-protocol.md](engineering/d4-resume-protocol.md). This document records no later disposition of them.
+
+Brian's 2026-11-28 Option 3+ decision is recorded in `chess-a0r.3.66`, `chess-658`, and CR-39 in the [requirements Decision Log](requirements-changelog.md#decision-log). The one-claim redesign was deferred.
