@@ -1,0 +1,7 @@
+{
+  "browser": "firefox",
+  "executablePath": "/Applications/Firefox.app/Contents/MacOS/firefox",
+  "headless": true,
+  "ignoreDefaultArgs": true,
+  "args": ["-no-remote", "-headless"]
+}

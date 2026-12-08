@@ -1,0 +1,8 @@
+Scanner: audit-requirements-links.py v1; Python 3.15.2; stdlib only
+Scope: all repository Markdown except .git, target, node_modules, vendor
+Markdown files scanned: 350
+Parsed local Markdown links/reference definitions to requirements artifacts: 163
+requirements.md -> requirements-changelog.md: 68 refs, 0 unresolved
+requirements-changelog.md -> requirements.md: 44 refs, 0 unresolved
+Unresolved target anchors: 1
+UNRESOLVED .pm/CR-60-work/glossary-draft.md: ../../docs/requirements.md#L1371

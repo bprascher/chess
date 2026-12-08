@@ -1,0 +1,57 @@
+--- a/docs/requirements.md
++++ b/docs/requirements.md
+@@ -30,8 +30,7 @@
+ ### PLAT-1 (AGREED; amended 2026-10-26, Q75) Three ways to run
+ The Game shall be runnable via (a) a web interface, (b) a command line, (c) a desktop application.
+ - Invoked by: web — running `chess serve`, which starts the local server and opens the page in the default browser, or opening the page's URL while the server runs (PLAT-4); desktop — opening the application; CLI — typing the application name.
+-  - Original wording (2026-10-24): "opening a URL (web), opening an executable (desktop), typing the application name (CLI)."
+-  - **AGREED 2026-10-26 (Q75):** the review amendment, which added that the web server must be running first (architecture D-8).
++  - See the [PLAT-1 invocation history](requirements-changelog.md#plat-1-web-invocation-history) for the Q75 amendment (architecture D-8).
+ - Desktop packaging (AGREED 2026-10-24): unsigned local build for the user's own Mac; signing/notarization only if distributed later.
+   - **Amended 2026-10-28 (CR-4; UG-4):** "unsigned" means no Developer ID signature and no notarization. The build ad-hoc signs `Chess.app` and its executables, because macOS on Apple silicon runs only signed code (fact check TBC-10). A locally built app has no download-quarantine mark and opens normally. An app copied from another Mac or downloaded can be blocked by macOS (Gatekeeper); the user then opens it once, by the steps that NFR-5 documents (PLAT-6). The Game itself adds no check or workaround.
+ - Install layout (architecture D-18, AGREED 2026-10-26): `Chess.app` is the only artifact. It contains the `chess` CLI and Stockfish, and `chess` is put on `PATH` by a symlink.
+@@ -1196,13 +1195,9 @@
+ 
+ ### IF-4 (AGREED 2026-10-26, Q75) Engine
+ All computer play and analysis in the Game shall use one pinned Stockfish release, Stockfish 19 (tag `sf_19`, published 2026-09-05), bundled with every entry point for both Intel (x86_64) and Apple silicon (arm64) (PLAT-2), and controlled through the UCI protocol.
+-- Original wording (2026-10-26): "one pinned Stockfish release (version TBD-26)". **Amended 2026-10-27 (CR-3, user decision "use the latest Stockfish as the baseline"; TBD-26 closed as a version choice):**
+-  - Source: GitHub release API, https://github.com/official-stockfish/Stockfish/releases/tag/sf_19 (not a pre-release). Release assets include `stockfish-macos-universal.tar.gz`. The release notes say Stockfish moved to "universal binaries" that detect CPU features at run time. That means CPU-feature dispatch; it does not by itself show that the macOS asset holds both arm64 and x86_64 code.
+-  - License: the release notes say "licensed under the GPL license". That matches the project's GPL-3.0-or-later (D-10). The exact GPL version is read from the shipped `COPYING` file (TBC-9).
+-  - Not verified (the binary could not be downloaded and run): the architectures in the macOS asset (TBC-7), and the `UCI_Elo` range, including its floor (TBC-8).
+-  - **Noted 2026-11-09 (CR-18):** the two "not verified" items and the licence-version item above are now checked on the downloaded release asset (TBC-7, TBC-8 and TBC-9 closed as to fact; evidence in `docs/engineering/stockfish19-fetch-results.md`). The statement of this requirement is unchanged. The check on the bundled binary (the verification line below) is still to be made at packaging.
+-  - **Noted 2026-11-09 (CR-21):** the Stockfish 19 tag commit `edb0d9db6731067ec50ce619ff372b463bc4dd5d` is confirmed by Brian Prascher, which supersedes the "not confirmed" of CR-18 item (3) and carried item (c). The statement of this requirement is unchanged. Whether `fetch.sh` checks the commit (CR-18 carried (c): it checks the asset hash only) is the engine task's (chess-a0r.3.3), not decided here.
+-  - **Any later Stockfish release** needs a Decision Log entry and a new calibration run (ENG-2) before it is pinned, because computer parameters never change after creation (Q57, Q72).
++- **Engine pin (CR-3, CR-18, CR-21):** TBD-26 records the Stockfish 19 version choice. Brian Prascher confirmed the SHA-256 of the macOS release archive under CR-18 and the tag commit `edb0d9db6731067ec50ce619ff372b463bc4dd5d` under CR-21. The tag commit records the source revision. The build-time check covers the downloaded archive checksum (D-9, chess-a0r.3.3).
++- **Release asset evidence (CR-18):** the downloaded archive contains both macOS slices (TBC-7), and the UCI probe established the engine's `UCI_Elo` range (TBC-8). The licence file in the archive identifies GPL Version 3 (TBC-9). Compatibility with the project licence and the embedded NNUE network licence remain open for release (TBC-11, CR-21 and CR-25). Verification of the bundled binary is still due at packaging. See the [fetch evidence](engineering/stockfish19-fetch-results.md) and the [IF-4 amendment history](requirements-changelog.md#if-4-stockfish-pin-and-evidence-history).
++- **Any later Stockfish release** needs a Decision Log entry and a new calibration run (ENG-2) before it is pinned, because computer parameters never change after creation (Q57, Q72).
+ - This is a constraint, not a free design choice. It follows from ENG-1 (AGREED: Stockfish, UCI), PLAT-3 (bundled, no run-time download), PLAT-2 (Intel and Apple silicon targets), and architecture D-9 (pinned, checksummed at build time).
+ - **Rationale/Source:** without a pinned version, the strength calibration (ENG-2) and tactics fixtures cannot be reproduced. Since computer parameters never change after creation (Q57/Q72), changing the engine version in a later release would also change computer strength. Install location and engine discovery: architecture D-18 and D-25 (accepted 2026-10-26).
+ - **Priority:** Must.
+--- a/docs/requirements-changelog.md
++++ b/docs/requirements-changelog.md
+@@ -469,3 +469,25 @@
+ **Amendment 1 (2026-10-27):** no new numbered question. The user is asked to confirm or correct the interpretations recorded in the Decision Log on 2026-10-27 (CR-1 voided-game handling; CR-2 checkmate on the fifty-move-completing move, and 4.5:1 for all text in UI-7).
+ 
+ **Amendment 2 (2026-10-28):** no new numbered question. The user is asked to confirm or correct the interpretations recorded in the Decision Log on 2026-10-28 (CR-4), in particular: PLY-4 (no un-archive; archiving refused while a game is unfinished), RULE-2 (draw-offer rules), CLI-4 (scripted runs are stored and rated unless `--data-dir` is used), and IF-2 (duplicate import offers "skip" and "keep both"). *Confirmed by the user on 2026-10-28 (CR-6.3).*
++
++## Inline amendment history from CR-60 revision 2
++
++The excerpts below preserve the original wording from Git revision `ac10bb6`. Their dates and evidence status describe the records at the time they were written.
++
++### IF-4 Stockfish pin and evidence history
++
++Current entry: [requirements](requirements.md#if-4-agreed-2026-10-26-q75-engine).
++
++- Original wording (2026-10-26): "one pinned Stockfish release (version TBD-26)". **Amended 2026-10-27 (CR-3, user decision "use the latest Stockfish as the baseline"; TBD-26 closed as a version choice):**
++  - Source: GitHub release API, https://github.com/official-stockfish/Stockfish/releases/tag/sf_19 (not a pre-release). Release assets include `stockfish-macos-universal.tar.gz`. The release notes say Stockfish moved to "universal binaries" that detect CPU features at run time. That means CPU-feature dispatch; it does not by itself show that the macOS asset holds both arm64 and x86_64 code.
++  - License: the release notes say "licensed under the GPL license". That matches the project's GPL-3.0-or-later (D-10). The exact GPL version is read from the shipped `COPYING` file (TBC-9).
++  - Not verified (the binary could not be downloaded and run): the architectures in the macOS asset (TBC-7), and the `UCI_Elo` range, including its floor (TBC-8).
++  - **Noted 2026-11-09 (CR-18):** the two "not verified" items and the licence-version item above are now checked on the downloaded release asset (TBC-7, TBC-8 and TBC-9 closed as to fact; evidence in `docs/engineering/stockfish19-fetch-results.md`). The statement of this requirement is unchanged. The check on the bundled binary (the verification line below) is still to be made at packaging.
++  - **Noted 2026-11-09 (CR-21):** the Stockfish 19 tag commit `edb0d9db6731067ec50ce619ff372b463bc4dd5d` is confirmed by Brian Prascher, which supersedes the "not confirmed" of CR-18 item (3) and carried item (c). The statement of this requirement is unchanged. Whether `fetch.sh` checks the commit (CR-18 carried (c): it checks the asset hash only) is the engine task's (chess-a0r.3.3), not decided here.
++
++### PLAT-1 web invocation history
++
++Current entry: [requirements](requirements.md#plat-1-agreed-amended-2026-10-26-q75-three-ways-to-run).
++
++  - Original wording (2026-10-24): "opening a URL (web), opening an executable (desktop), typing the application name (CLI)."
++  - **AGREED 2026-10-26 (Q75):** the review amendment, which added that the web server must be running first (architecture D-8).

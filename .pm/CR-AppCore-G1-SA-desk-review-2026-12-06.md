@@ -1,0 +1,39 @@
+# App Core private shutdown G1 desk review
+
+**Date:** 2026-12-06  
+**Stance:** System Architect, Reviewer (fresh invocation)  
+**Scope:** Current diff in `crates/chess-app/src/core.rs`, `core/tests.rs`, and `session.rs`, reviewed against DD-APP-01, SEQ-APP-07, IFP-APP-05 and prior G1 conditions C2/C3/C5. Inputs included the B22 CR, test evidence, independent SWE review, prior lifecycle review, and current source diff.  
+**Gate context:** This is the requested G1 desk review for the private slice. It does not make the human G1 decision or accept `.3.12.6`.
+
+## Criterion assessment
+
+| Criterion | Result | Evidence and limits |
+|---|---|---|
+| DD-APP-01: lifecycle owns orderly shutdown, joins required work and releases Store | **Pass for this private slice** | `Lifecycle::shutdown` closes phase admission once, starts one shutdown supervisor, waits for `Closed`, and returns the retained report (`core.rs:331-377`). `shutdown_parts` requests worker stop before admission drain (`:379-389`); `stop` joins worker and sessions before engine shutdown, heartbeat stop, process deregistration and Store release (`:475-501`). `SessionHandle::shutdown` awaits mailbox capacity and the actor reply (`session.rs:155-164`). No claim is made about public Core or production wiring. |
+| SEQ-APP-07: startup/recovery readiness does not overwrite shutdown | **Pass for the tested recovery race** | M7 regression `recovery_completion_does_not_publish_ready_after_shutdown_begins` gates recovery worker readiness, begins shutdown, then verifies recovery does not publish Ready over ShuttingDown (`core/tests.rs:573-606`). M8 confirms the recovery work continues after caller cancellation (`:608-632`). This is source/test alignment with the startup/recovery lifecycle; the startup sequence as a whole was not re-evaluated. |
+| IFP-APP-05: close admission, stop claims, suspend and join before Store release; report failure without false success | **Pass with documented liveness limit** | Source ordering is as above. Tests cover the saturated mailbox then successful durable suspend (`session.rs:1364-1440`), suspension failure with actor/store release and resumability without a Shutdown record (`core/tests.rs:804-829`), engine-pool panic and cancelled heartbeat join as task failures visible to concurrent and subsequent callers (`:746-789`), and successful repeated shutdown returns the original report (`:729-743`). IFP-APP-05 treats orderly join and Store lifetime as higher priority than its 5 s estimate. A permanently stalled actor or persistence operation can still hold shutdown open; this limitation is explicitly stated in step evidence and is not proven safe by these tests. |
+| No public interface, dependency, storage, or deployment decision entered this G1 slice | **Pass** | Current scoped diff names exactly the three specified private App files. `git status` showed no changes to `Cargo.toml`, `crates/chess-app/Cargo.toml`, or `lib.rs`; source changes are `pub(crate)`/private and test-only synchronization. No wire types, schema, deployment topology, or crate edge changed. This is a scoped worktree inspection, not a repository-wide change audit. |
+
+## Prior G1 conditions
+
+| Condition | Assessment | Evidence / qualification |
+|---|---|---|
+| **C2 — `.3.177` / FIND-CLR-04**: registry shutdown must not wait forever after an unsent Shutdown; reconcile with CR-53 C7 | **Pass with explicit liveness limitation** | Shutdown no longer uses the ordinary send timeout for its internal Shutdown message: it awaits queue space in the FIFO mailbox, then waits for actor completion. The regression proves a temporarily full mailbox does not cause a lost request and that, after capacity returns, the actor persists Suspend and releases its handles. This resolves the old “send timed out, actor never received Shutdown” path. It does **not** establish a finite bound for a deadlocked actor: orderly shutdown may still wait indefinitely, consistent with IFP-APP-05's precedence and the recorded CR-53/A13 limitation. The review package must retain that limit; do not describe this as bounded shutdown. |
+| **C3 — `.3.178` / FIND-CLR-05**: shutdown task panic and repeated call must not appear clean | **Pass for tested task failures and repeat callers** | An isolated engine-pool shutdown task converts panic/join failure to `task_failed`, while continuing heartbeat, deregistration and Store cleanup (`core.rs:486-501`). Heartbeat join cancellation is also reported. The supervisor stores the result before publishing Closed; all callers read the same retained result (`:343-376`). Tests assert engine failure for simultaneous and subsequent calls and heartbeat cancellation (`core/tests.rs:746-789`). General panic injection at every possible point in shutdown is not covered; a failure before supervisor publication falls back to a report with `task_failed: true`. |
+| **C5 — `.3.180` / FIND-CLR-07 remainder**: M3/M6/M7/M8 and failing suspension evidence | **Pass on recorded controlled mutation evidence** | Test evidence records each temporary mutation failing its targeted test and restoration followed by the supported profile passing 114/114. M3 tests registry wait for mailbox space, durable suspension and actor exit; M6 phase recheck after admission-lock wait; M7 recovery completion cannot overwrite ShuttingDown; M8 caller cancellation is observed before gate release, and direct-await mutant fails. Failing suspension test checks `suspend_failed`, no task failure, actor/store release and journal resume without Shutdown. I independently inspected the live tests and diff but did not rerun the mutations or Cargo suite in this SA invocation; the accepted evidence and separate SWE review report them. |
+
+## Findings and verdict recommendation
+
+No new architecture finding is raised against this private slice. The current diff is consistent with the stated shutdown ordering and with the bounded failure-reporting correction. The controlled M8 test-ordering finding from the prior SWE review is fixed in the live test: the recovery caller's `JoinError` is awaited and checked before releasing the readiness gate; the evidence records a rerun of the corresponding mutant after that fix.
+
+**Verdict recommendation: PASS WITH CONDITIONS for the G1 desk review.** Conditions: keep the C2 liveness limit visible in the G1 decision package; record that shutdown can exceed the 5 s estimate or remain blocked by a permanently stalled actor/store operation; treat C2 as resolving the dropped/unsent-request failure mode, not as a finite shutdown guarantee. C3 and C5 are satisfied by the source and test evidence reviewed. This is a recommendation to the human gate, not a gate decision.
+
+## Validation evidence and limits
+
+- Current source diff: `git diff -- crates/chess-app/src/core.rs crates/chess-app/src/core/tests.rs crates/chess-app/src/session.rs`.
+- Scope check: `git diff --name-only -- crates/chess-app/src/core.rs crates/chess-app/src/core/tests.rs crates/chess-app/src/session.rs`; scoped status check for Cargo manifests and public `lib.rs` showed no changes.
+- Whitespace check: `git diff --check -- crates/chess-app/src/core.rs crates/chess-app/src/core/tests.rs crates/chess-app/src/session.rs` passed in this invocation.
+- Test results and controlled mutant outcomes are taken from `.pm/CR-AppCore-G1-test-evidence-2026-12-06.md` and the fresh SWE review artifact. They were not independently rerun in this invocation.
+- Not analyzed: public Core and protocol integration, `ServerStopping` publication, production factory wiring, `.3.183`, broader workspace build/CI, clippy/fmt, coverage, performance under stuck persistence, and any product-level claim that shutdown is time-bounded.
+
+**Human gate:** Brian's explicit G1 decision remains required. No approval or Beads status change is claimed.

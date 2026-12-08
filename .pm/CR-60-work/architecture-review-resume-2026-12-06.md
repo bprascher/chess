@@ -1,0 +1,35 @@
+# CR-60 architecture review · resume pass · 2026-12-06
+
+## Engagement and scope
+
+Mode: Review Board. Scope: current `docs/architecture.md`, `docs/architecture-changelog.md`, the approved CR-60 revision 2 changes, the existing revision 1 architecture findings, and recorded review evidence on `.3.188.2` / `.3.188.5`. This is an independent desk review of the documentation change, not a fresh evaluation of the product architecture or a human approval.
+
+Gate: the reviewed delta is documentation-only (G0); it records existing decisions and corrects the current hash spelling to D-68. No architecture, interface, deployment, persistence, or concurrency decision is introduced by this delta. Existing G2/G3 decisions retain their original authority.
+
+## Review Board
+
+### Acceptance criteria
+
+| Criterion | Result | Evidence and limit |
+|---|---|---|
+| `architecture.md` is one internally consistent current description and definition | **Partially met** | The top-level status now identifies the separate change log and says dated notes remain in affected sections, with later notes governing earlier text. Sections 1–10 still carry a substantial amount of amendment prose. The independent revision 1 review specifically left §4.6/ASM-3 and §3.2/CR-59 for further consolidation or disposition (`.pm/CR-60-work/revision1/architecture-findings.md`). For example, §4.6 and ASM-3 still require the reader to reconcile earlier “not known / not approved” text with D-112’s accepted range and the later open conditions (`docs/architecture.md:670-672,2350`). The pre-revision-2 marker inventory is explicitly heuristic and is not a completed disposition (`.pm/CR-60-work/history-markers-remaining.tsv`). I found no new contradiction in the scoped revision 2 hash correction. |
+| Current diagrams agree with narrative | **Not fully verified** | The accepted B21 record states that all 14 Mermaid blocks were byte-identical across the reviewed revisions. This resume pass counted 14 Mermaid blocks in `architecture.md`; revision 2 changed prose outside diagrams. Byte identity proves no diagram edit in this delta, but does not independently prove agreement with all current prose. |
+| Historical change-log material is in a separate dated log with references retained | **Partially met** | The opening history has been moved to `architecture-changelog.md`, whose header identifies the source and the CR-60 move; the current architecture header links to it. Prior review evidence records the moved opening block and decision history preserved. However, numerous dated amendments remain inline, including the known §4.6/ASM-3 and §3.2 cases, and `.3.188.5` remains open for their disposition. The decision tables remain in §11 as current decision authority and traceability. |
+| Existing identifiers and approvals remain intact | **Met for the reviewed delta** | The recorded revision 2 comparison reports all architecture decision rows and all 14 Mermaid blocks unchanged; the applied change corrects §5.7 and §7.6 to `sha256:v1:<64 lowercase hex>` and appends a dated consolidation record. The original D-42 spelling remains in its historical decision row; D-68 records the later approved format. Current diff is limited to those two prose corrections and the changelog note (`git diff --stat -- docs/architecture.md docs/architecture-changelog.md`). No identifier or approval was changed in this delta. |
+| All in-repository links and references are updated | **Partially verified** | The architecture header and in-repository references now point to `architecture-changelog.md`; prior review records checking existing relative targets and scoped links. This pass did not run a repository-wide Markdown anchor/link checker, and the acceptance phrase “all in-repository” is broader than the scoped checks recorded so far. |
+| Mermaid diagrams validate | **Not met / unverified** | Exact command: `node /Users/brianprascher/.agents/skills/architecture-governance/scripts/validate-mermaid.mjs docs/architecture.md`. It failed before parsing with `ERR_MODULE_NOT_FOUND: Cannot find package 'jsdom'`; the validator’s `scripts/node_modules` directory is absent. No dependency installation was performed. Thus no syntax error was observed, but the required parser result is missing. |
+| Independent architecture review finds no lost decision or traceability information | **Partially met** | Previous independent review and the B21 tracker record report no lost decision rows/IDs in the reviewed patch and confirm 14 unchanged diagrams plus scoped links. This pass also found the current hash correction is aligned with D-68. The full set of residual inline notes has not been source-reviewed or dispositioned, so the broader criterion is not yet proven. |
+
+### Findings and conditions
+
+1. **CR60-ARCH-01 — Major, current/history separation incomplete.** Current prose still relies on readers reconciling dated notes with older statements. The known §4.6/ASM-3 and §3.2/CR-59 cases are already identified in the independent revision 1 findings; they are not resolved by the hash correction. Required action: complete a source-backed inventory of remaining inline notes, then either fold settled current facts into the relevant architecture prose and preserve history in the changelog, or record why each note remains operative. Do not alter decisions or approvals without the proper authority. Keep `.3.188.5` open until that disposition and review are complete.
+2. **CR60-ARCH-02 — Acceptance condition, Mermaid syntax unverified.** The designated validator exists, but its dependencies are absent in this environment. Required action: run the validator in an environment with its declared local dependencies and record the exact result. The current failed invocation does not establish invalid syntax.
+3. **CR60-ARCH-03 — Minor, link coverage incomplete.** Prior checks support the moved block and scoped references, but no repository-wide link/anchor validation is evidenced here. Required action: run a local link audit or explicitly bound the review evidence to the audited references and have the owner decide whether that satisfies “all in-repository links and references.”
+
+## Verdict
+
+**Approve with conditions for the applied revision 2 corrections only.** The two content-hash corrections preserve D-68’s approved format and do not lose a decision in the reviewed delta. **Do not close `.3.188.2` or `.3.188.5` yet:** full current/history reconciliation remains open, Mermaid parsing has not run successfully, and repo-wide reference coverage is not established. No human gate or decision was passed by this review.
+
+## Limits and next action
+
+This was a desk review of documentation structure and traceability, not a full ATAM of the chess architecture. No product tests, link checker, or Mermaid parser completed. I did not review all 389 data rows in the stale heuristic marker inventory or each of the 14 diagram semantics line by line. Next: refresh the residual-note inventory against the live architecture, have SA and SE disposition their owned terms and requirements impacts, then run the Mermaid validator and link audit before closure.

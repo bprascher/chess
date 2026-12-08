@@ -47,6 +47,7 @@ An offline, single-machine chess application for macOS with three front-ends (te
 | Document | Contents |
 |---|---|
 | [docs/requirements.md](docs/requirements.md) | Requirements (baseline v1.0, Amendment 8) with verification test cases, TBD register and out-of-scope list |
+| [docs/glossary.md](docs/glossary.md) | Project terms, abbreviations and acronyms with definitions, context and source references |
 | [docs/requirements-changelog.md](docs/requirements-changelog.md) | Requirements amendment history and the Decision Log |
 | [docs/test-strategy.md](docs/test-strategy.md) | Test levels, focus areas, determinism, quality gates |
 | [docs/architecture.md](docs/architecture.md) | Architecture (baseline v1.0, amendment 8 with addenda A to F): principles, code organisation, core, protocol, front-ends, persistence and move journal, offline operation, packaging, traceability, decisions, risks, open items, implementation order |

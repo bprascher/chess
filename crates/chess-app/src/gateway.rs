@@ -5,13 +5,14 @@ use std::future::Future;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::seams::{AppEngine, EngineShutdownHandle};
 use chess_domain::{
     Action, Actor, Denied, Game, GameContext, GameId, Personality, Policy, Stamp, error_pick_seed,
 };
 use chess_engine::{
-    AnalysisPriority, ComputerKey, Engine, EngineError, EngineHandle, EnginePersonality,
-    EnginePool, GameKey, PINNED_UCI_ELO_RANGE, Score, SearchLimits, SearchPosition, SearchRequest,
-    SearchResult, UciMove, clock_budget, select_move,
+    AnalysisPriority, ComputerKey, Engine, EngineError, EnginePersonality, EnginePool, GameKey,
+    PINNED_UCI_ELO_RANGE, Score, SearchLimits, SearchPosition, SearchRequest, SearchResult,
+    UciMove, clock_budget, select_move,
 };
 use chess_rules::{Move, Position, Side};
 use thiserror::Error;
@@ -218,35 +219,26 @@ pub(crate) trait AnalysisUsedSink: Send + Sync {
 }
 
 pub(crate) trait EngineFactory: Send + Sync {
-    type Handle: Engine + Clone;
-
     fn computer_side(
         &self,
         game_id: GameId,
         side: Side,
         personality: EnginePersonality,
-    ) -> Result<Self::Handle, EngineError>;
+    ) -> Result<AppEngine, EngineError>;
 
-    fn analysis(&self, priority: AnalysisPriority) -> Result<Self::Handle, EngineError>;
+    fn analysis(&self, priority: AnalysisPriority) -> Result<AppEngine, EngineError>;
 
-    /// The engine's own name from the handshake of the instance behind `handle`. When it has
-    /// had no handshake, the process is started and the handshake completed. No position and no
-    /// search are sent (SDD 11.9 C7, ruling 2).
-    fn version(
-        &self,
-        handle: &Self::Handle,
-    ) -> impl Future<Output = Result<String, EngineError>> + Send;
+    /// Produces the shutdown operation for the same factory that supplied the engines.
+    fn shutdown_handle(&self) -> EngineShutdownHandle;
 }
 
 impl EngineFactory for EnginePool {
-    type Handle = EngineHandle;
-
     fn computer_side(
         &self,
         game_id: GameId,
         side: Side,
         personality: EnginePersonality,
-    ) -> Result<Self::Handle, EngineError> {
+    ) -> Result<AppEngine, EngineError> {
         self.computer_side(
             ComputerKey {
                 game: GameKey(game_id.as_uuid().as_u128()),
@@ -254,29 +246,16 @@ impl EngineFactory for EnginePool {
             },
             personality,
         )
+        .map(AppEngine::Real)
     }
 
-    fn analysis(&self, priority: AnalysisPriority) -> Result<Self::Handle, EngineError> {
-        self.analysis(priority)
+    fn analysis(&self, priority: AnalysisPriority) -> Result<AppEngine, EngineError> {
+        self.analysis(priority).map(AppEngine::Real)
     }
 
-    async fn version(&self, handle: &Self::Handle) -> Result<String, EngineError> {
-        let report = match handle.handshake_report().await {
-            Some(report) => report,
-            None => {
-                handle.warm().await?;
-                handle
-                    .handshake_report()
-                    .await
-                    .ok_or(EngineError::BadOutput)?
-            }
-        };
-        // No version is invented when the engine names none.
-        report
-            .info
-            .id_name
-            .filter(|name| !name.is_empty())
-            .ok_or(EngineError::BadOutput)
+    fn shutdown_handle(&self) -> EngineShutdownHandle {
+        let pool = self.clone();
+        EngineShutdownHandle::new(async move { pool.shutdown().await })
     }
 }
 
@@ -285,7 +264,7 @@ pub(crate) struct EngineGateway<F: EngineFactory, P, A: AnalysisUsedSink> {
     context_provider: P,
     analysis_used: A,
     audit: Mutex<AuditLog>,
-    active: Mutex<HashMap<(Option<GameId>, u64), F::Handle>>,
+    active: Mutex<HashMap<(Option<GameId>, u64), AppEngine>>,
 }
 
 impl<F, P, A> EngineGateway<F, P, A>
@@ -433,7 +412,7 @@ where
     /// no search, so it is not a policy-checked purpose and writes no audit entry.
     pub(crate) async fn analysis_engine_version(&self) -> Result<String, GatewayError> {
         let engine = self.engines.analysis(AnalysisPriority::Background)?;
-        Ok(self.engines.version(&engine).await?)
+        Ok(engine.version().await?)
     }
 
     pub(crate) fn audit(&self) -> Vec<AuditEntry> {
@@ -765,6 +744,7 @@ fn analysis_action(purpose: EnginePurpose) -> Option<Action> {
 #[cfg(all(test, feature = "test-support"))]
 mod tests {
     use super::*;
+    use crate::seams::EngineShutdownHandle;
     use chess_domain::{
         GameCommand, GameSetup, GameState, Matchup, Mode, MonoMs, PlayerId, PlayerKind, Seat,
         StartPosition, WallMs,
@@ -777,23 +757,21 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     impl EngineFactory for FakeEngine {
-        type Handle = FakeEngine;
-
         fn computer_side(
             &self,
             _game_id: GameId,
             _side: Side,
             _personality: EnginePersonality,
-        ) -> Result<Self::Handle, EngineError> {
-            Ok(self.clone())
+        ) -> Result<AppEngine, EngineError> {
+            Ok(AppEngine::Fake(Arc::new(self.clone())))
         }
 
-        fn analysis(&self, _priority: AnalysisPriority) -> Result<Self::Handle, EngineError> {
-            Ok(self.clone())
+        fn analysis(&self, _priority: AnalysisPriority) -> Result<AppEngine, EngineError> {
+            Ok(AppEngine::Fake(Arc::new(self.clone())))
         }
 
-        async fn version(&self, _handle: &Self::Handle) -> Result<String, EngineError> {
-            Ok("FakeEngine".to_owned())
+        fn shutdown_handle(&self) -> EngineShutdownHandle {
+            EngineShutdownHandle::new(async {})
         }
     }
 
@@ -805,25 +783,23 @@ mod tests {
     }
 
     impl EngineFactory for AcquisitionFailureFactory {
-        type Handle = FakeEngine;
-
         fn computer_side(
             &self,
             _game_id: GameId,
             _side: Side,
             _personality: EnginePersonality,
-        ) -> Result<Self::Handle, EngineError> {
+        ) -> Result<AppEngine, EngineError> {
             self.computer_calls.fetch_add(1, Ordering::Relaxed);
             Err(EngineError::SpawnFailed)
         }
 
-        fn analysis(&self, _priority: AnalysisPriority) -> Result<Self::Handle, EngineError> {
+        fn analysis(&self, _priority: AnalysisPriority) -> Result<AppEngine, EngineError> {
             self.analysis_calls.fetch_add(1, Ordering::Relaxed);
             Err(EngineError::SpawnFailed)
         }
 
-        async fn version(&self, _handle: &Self::Handle) -> Result<String, EngineError> {
-            Err(EngineError::SpawnFailed)
+        fn shutdown_handle(&self) -> EngineShutdownHandle {
+            EngineShutdownHandle::new(async {})
         }
     }
 
@@ -835,6 +811,16 @@ mod tests {
                 computer_calls: Arc::new(AtomicUsize::new(0)),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn engine_factory_is_object_safe_and_fake_version_is_fixed() {
+        let factory: Arc<dyn EngineFactory> = Arc::new(FakeEngine::first_legal());
+        let engine = factory
+            .analysis(AnalysisPriority::Background)
+            .expect("fake factory supplies an AppEngine");
+        assert_eq!(engine.version().await.unwrap(), "FakeEngine");
+        factory.shutdown_handle().await;
     }
 
     struct NoopAnalysisSink;

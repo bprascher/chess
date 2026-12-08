@@ -4,10 +4,23 @@
 mod analysis;
 mod convert;
 mod core;
-pub mod gateway;
-pub mod journal_codec;
+mod diag;
+mod gateway;
+mod journal_codec;
 mod protocol;
-pub mod recovery;
-pub mod resume;
-pub mod session;
-pub mod setup;
+mod recovery;
+mod resume;
+mod seams;
+mod session;
+mod setup;
+
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
+pub use chess_domain::GameId;
+pub use core::{
+    BackupFailureCause, BlockReason, BuildInfo, ConfigError, Core, CoreConfig, CoreState,
+    CorrelationId, DataDirChoice, DataDirSource, FrontEndKind, OpenError, StoreProblem,
+    StoreUnavailableCause, new_game_uuid, resolve_data_dir,
+};
+pub use protocol::contract::GameTag;

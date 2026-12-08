@@ -8,6 +8,10 @@ use chess_rules::{Fen, Position};
 use crate::core::{CommandClass, Host, Lifecycle, Refused};
 use crate::recovery::RecoveryProblem;
 
+// The public wire catalog is maintained separately from this private in-process query route.
+// Keeping the existing Query/Reply names here avoids changing the lifecycle test seam.
+pub(super) mod contract;
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Query {
     LegalMoves { fen: String },

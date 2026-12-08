@@ -1,0 +1,859 @@
+warning: chess-rules@0.0.0: ECO table: 3865 rows, 3865 positions, 0 duplicate positions
+    Checking chess-app v0.0.0 (/Users/brianprascher/Projects/chess/crates/chess-app)
+error: constant `INACCURACY_FROM` is never used
+ --> crates/chess-app/src/analysis/flags.rs:8:7
+  |
+8 | const INACCURACY_FROM: i32 = 50;
+  |       ^^^^^^^^^^^^^^^
+  |
+  = note: `-D dead-code` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+
+error: constant `MISTAKE_FROM` is never used
+ --> crates/chess-app/src/analysis/flags.rs:9:7
+  |
+9 | const MISTAKE_FROM: i32 = 100;
+  |       ^^^^^^^^^^^^
+
+error: constant `BLUNDER_FROM` is never used
+  --> crates/chess-app/src/analysis/flags.rs:10:7
+   |
+10 | const BLUNDER_FROM: i32 = 300;
+   |       ^^^^^^^^^^^^
+
+error: struct `Assessment` is never constructed
+  --> crates/chess-app/src/analysis/flags.rs:14:19
+   |
+14 | pub(crate) struct Assessment {
+   |                   ^^^^^^^^^^
+
+error: function `assess` is never used
+  --> crates/chess-app/src/analysis/flags.rs:24:15
+   |
+24 | pub(crate) fn assess(mover: Side, before: Score, after: Score) -> Assessment {
+   |               ^^^^^^
+
+error: function `favours` is never used
+  --> crates/chess-app/src/analysis/flags.rs:61:4
+   |
+61 | fn favours(side: Side, mate: i32) -> bool {
+   |    ^^^^^^^
+
+error: function `flag_for_loss` is never used
+  --> crates/chess-app/src/analysis/flags.rs:68:4
+   |
+68 | fn flag_for_loss(loss: i32) -> Option<EvalFlag> {
+   |    ^^^^^^^^^^^^^
+
+error: constant `HEARTBEAT_EVERY` is never used
+  --> crates/chess-app/src/analysis/worker.rs:39:18
+   |
+39 | pub(crate) const HEARTBEAT_EVERY: Duration = LEASE_BEAT_EVERY;
+   |                  ^^^^^^^^^^^^^^^
+
+error: constant `IDLE_TICK` is never used
+  --> crates/chess-app/src/analysis/worker.rs:41:18
+   |
+41 | pub(crate) const IDLE_TICK: Duration = Duration::from_secs(5);
+   |                  ^^^^^^^^^
+
+error: constant `BACKOFF_START` is never used
+  --> crates/chess-app/src/analysis/worker.rs:44:18
+   |
+44 | pub(crate) const BACKOFF_START: Duration = Duration::from_secs(1);
+   |                  ^^^^^^^^^^^^^
+
+error: constant `BACKOFF_CAP` is never used
+  --> crates/chess-app/src/analysis/worker.rs:46:18
+   |
+46 | pub(crate) const BACKOFF_CAP: Duration = Duration::from_secs(30);
+   |                  ^^^^^^^^^^^
+
+error: constant `SEARCH_TIME` is never used
+  --> crates/chess-app/src/analysis/worker.rs:48:18
+   |
+48 | pub(crate) const SEARCH_TIME: Duration = Duration::from_millis(200);
+   |                  ^^^^^^^^^^^
+
+error: trait `WorkerClock` is never used
+  --> crates/chess-app/src/analysis/worker.rs:51:18
+   |
+51 | pub(crate) trait WorkerClock: Send + Sync + 'static {
+   |                  ^^^^^^^^^^^
+
+error: struct `TokioClock` is never constructed
+  --> crates/chess-app/src/analysis/worker.rs:58:19
+   |
+58 | pub(crate) struct TokioClock {
+   |                   ^^^^^^^^^^
+
+error: associated function `new` is never used
+  --> crates/chess-app/src/analysis/worker.rs:63:19
+   |
+62 | impl TokioClock {
+   | --------------- associated function in this implementation
+63 |     pub(crate) fn new() -> Self {
+   |                   ^^^
+
+error: trait `WorkerStore` is never used
+  --> crates/chess-app/src/analysis/worker.rs:82:18
+   |
+82 | pub(crate) trait WorkerStore: Send + Sync + 'static {
+   |                  ^^^^^^^^^^^
+
+error: enum `WorkerStartError` is never used
+   --> crates/chess-app/src/analysis/worker.rs:164:17
+    |
+164 | pub(crate) enum WorkerStartError {
+    |                 ^^^^^^^^^^^^^^^^
+
+error: struct `StopReport` is never constructed
+   --> crates/chess-app/src/analysis/worker.rs:170:19
+    |
+170 | pub(crate) struct StopReport {
+    |                   ^^^^^^^^^^
+
+error: struct `WorkerHandle` is never constructed
+   --> crates/chess-app/src/analysis/worker.rs:179:19
+    |
+179 | pub(crate) struct WorkerHandle {
+    |                   ^^^^^^^^^^^^
+
+error: methods `wake`, `wake_signal`, `request_stop`, and `stop` are never used
+   --> crates/chess-app/src/analysis/worker.rs:187:19
+    |
+185 | impl WorkerHandle {
+    | ----------------- methods in this implementation
+186 |     /// A job may have been queued: look now instead of at the next idle tick.
+187 |     pub(crate) fn wake(&self) {
+    |                   ^^^^
+...
+192 |     pub(crate) fn wake_signal(&self) -> Arc<Notify> {
+    |                   ^^^^^^^^^^^
+...
+197 |     pub(crate) fn request_stop(&self) {
+    |                   ^^^^^^^^^^^^
+...
+203 |     pub(crate) async fn stop(self, deadline: tokio::time::Instant) -> StopReport {
+    |                         ^^^^
+
+error: function `start` is never used
+   --> crates/chess-app/src/analysis/worker.rs:220:21
+    |
+220 | pub(crate) async fn start<S, F, P, A, C>(
+    |                     ^^^^^
+
+error: function `new_owner` is never used
+   --> crates/chess-app/src/analysis/worker.rs:275:4
+    |
+275 | fn new_owner() -> String {
+    |    ^^^^^^^^^
+
+error: function `is_stopping` is never used
+   --> crates/chess-app/src/analysis/worker.rs:286:4
+    |
+286 | fn is_stopping(stop: &watch::Receiver<bool>) -> bool {
+    |    ^^^^^^^^^^^
+
+error: function `stop_signal` is never used
+   --> crates/chess-app/src/analysis/worker.rs:290:10
+    |
+290 | async fn stop_signal(mut stop: watch::Receiver<bool>) {
+    |          ^^^^^^^^^^^
+
+error: function `poll_slot` is never used
+   --> crates/chess-app/src/analysis/worker.rs:296:10
+    |
+296 | async fn poll_slot<F: Future>(slot: &mut Option<Pin<Box<F>>>) -> F::Output {
+    |          ^^^^^^^^^
+
+error: function `is_transient` is never used
+   --> crates/chess-app/src/analysis/worker.rs:304:4
+    |
+304 | fn is_transient(error: &StoreError) -> bool {
+    |    ^^^^^^^^^^^^
+
+error: struct `Backoff` is never constructed
+   --> crates/chess-app/src/analysis/worker.rs:309:8
+    |
+309 | struct Backoff {
+    |        ^^^^^^^
+
+error: method `next_delay` is never used
+   --> crates/chess-app/src/analysis/worker.rs:314:8
+    |
+313 | impl Backoff {
+    | ------------ method in this implementation
+314 |     fn next_delay(&mut self) -> Duration {
+    |        ^^^^^^^^^^
+
+error: struct `Deps` is never constructed
+   --> crates/chess-app/src/analysis/worker.rs:323:8
+    |
+323 | struct Deps<S, F, P, A, C>
+    |        ^^^^
+
+error: struct `Worker` is never constructed
+   --> crates/chess-app/src/analysis/worker.rs:335:8
+    |
+335 | struct Worker<S, F, P, A, C>
+    |        ^^^^^^
+
+error: struct `Lease` is never constructed
+   --> crates/chess-app/src/analysis/worker.rs:349:8
+    |
+349 | struct Lease {
+    |        ^^^^^
+
+error: enum `Halt` is never used
+   --> crates/chess-app/src/analysis/worker.rs:356:6
+    |
+356 | enum Halt {
+    |      ^^^^
+
+error: enum `Fault` is never used
+   --> crates/chess-app/src/analysis/worker.rs:362:6
+    |
+362 | enum Fault {
+    |      ^^^^^
+
+error: enum `JobEnd` is never used
+   --> crates/chess-app/src/analysis/worker.rs:375:6
+    |
+375 | enum JobEnd {
+    |      ^^^^^^
+
+error: struct `Evaluation` is never constructed
+   --> crates/chess-app/src/analysis/worker.rs:383:8
+    |
+383 | struct Evaluation {
+    |        ^^^^^^^^^^
+
+error: struct `Line` is never constructed
+   --> crates/chess-app/src/analysis/worker.rs:390:8
+    |
+390 | struct Line {
+    |        ^^^^
+
+error: associated function `replay` is never used
+   --> crates/chess-app/src/analysis/worker.rs:397:8
+    |
+396 | impl Line {
+    | --------- associated function in this implementation
+397 |     fn replay(record: &GameRecord, rows: &[MoveRow]) -> Option<Line> {
+    |        ^^^^^^
+
+error: multiple methods are never used
+   --> crates/chess-app/src/analysis/worker.rs:432:14
+    |
+423 | / impl<S, F, P, A, C> Worker<S, F, P, A, C>
+424 | | where
+425 | |     S: WorkerStore,
+426 | |     F: EngineFactory + 'static,
+...   |
+429 | |     A: AnalysisUsedSink + 'static,
+430 | |     C: WorkerClock,
+    | |___________________- methods in this implementation
+431 |   {
+432 |       async fn run(mut self, ready: oneshot::Sender<()>) {
+    |                ^^^
+...
+474 |       fn stopping(&self) -> bool {
+    |          ^^^^^^^^
+...
+479 |       async fn enqueue(&mut self) {
+    |                ^^^^^^^
+...
+502 |       async fn idle(&mut self) {
+    |                ^^^^
+...
+518 |       async fn pause(&mut self, delay: Duration) {
+    |                ^^^^^
+...
+528 |       fn heartbeat_result(&self, result: Result<(), StoreError>) -> Result<(), Halt> {
+    |          ^^^^^^^^^^^^^^^^
+...
+541 |       async fn beat(&mut self, lease: &mut Lease) -> Result<(), Halt> {
+    |                ^^^^
+...
+555 |       async fn hold<W: Future>(&mut self, lease: &mut Lease, work: W) -> Result<W::Output, Halt> {
+    |                ^^^^
+...
+595 |       async fn hold_read<W: Future>(
+    |                ^^^^^^^^^
+...
+619 |       async fn back_off(&mut self, lease: &mut Lease, backoff: &mut Backoff) -> Result<(), Halt> {
+    |                ^^^^^^^^
+...
+626 |       async fn read<T, W>(
+    |                ^^^^
+...
+649 |       async fn write<T, W>(
+    |                ^^^^^
+...
+676 |       async fn run_job(&mut self, mut lease: Lease) -> JobEnd {
+    |                ^^^^^^^
+...
+708 |       async fn evaluate(&mut self, lease: &mut Lease) -> Result<(), Fault> {
+    |                ^^^^^^^^
+...
+783 |       async fn evaluate_position(
+    |                ^^^^^^^^^^^^^^^^^
+...
+853 |       async fn engine_version(&mut self, lease: &mut Lease) -> Result<String, Fault> {
+    |                ^^^^^^^^^^^^^^
+
+error: function `failure_code` is never used
+   --> crates/chess-app/src/analysis/worker.rs:862:4
+    |
+862 | fn failure_code(error: &GatewayError) -> &'static str {
+    |    ^^^^^^^^^^^^
+
+error: function `personality_to_engine` is never used
+ --> crates/chess-app/src/convert.rs:6:15
+  |
+6 | pub(crate) fn personality_to_engine(
+  |               ^^^^^^^^^^^^^^^^^^^^^
+
+error: function `uci_range_from_engine` is never used
+  --> crates/chess-app/src/convert.rs:22:15
+   |
+22 | pub(crate) fn uci_range_from_engine(range: EloRange) -> UciEloRange {
+   |               ^^^^^^^^^^^^^^^^^^^^^
+
+error: trait `CoreEngine` is never used
+  --> crates/chess-app/src/core.rs:37:18
+   |
+37 | pub(crate) trait CoreEngine: EngineFactory + Clone + Send + Sync + 'static {
+   |                  ^^^^^^^^^^
+
+error: trait `Host` is never used
+  --> crates/chess-app/src/core.rs:48:18
+   |
+48 | pub(crate) trait Host: Send + Sync + 'static {
+   |                  ^^^^
+
+error: enum `Phase` is never used
+  --> crates/chess-app/src/core.rs:63:17
+   |
+63 | pub(crate) enum Phase {
+   |                 ^^^^^
+
+error: enum `CommandClass` is never used
+  --> crates/chess-app/src/core.rs:72:17
+   |
+72 | pub(crate) enum CommandClass {
+   |                 ^^^^^^^^^^^^
+
+error: enum `Refused` is never used
+  --> crates/chess-app/src/core.rs:81:17
+   |
+81 | pub(crate) enum Refused {
+   |                 ^^^^^^^
+
+error: enum `LifecycleError` is never used
+  --> crates/chess-app/src/core.rs:95:17
+   |
+95 | pub(crate) enum LifecycleError {
+   |                 ^^^^^^^^^^^^^^
+
+error: function `permits` is never used
+   --> crates/chess-app/src/core.rs:110:4
+    |
+110 | fn permits(phase: Phase, class: CommandClass) -> Result<(), Refused> {
+    |    ^^^^^^^
+
+error: struct `Admission` is never constructed
+   --> crates/chess-app/src/core.rs:126:19
+    |
+126 | pub(crate) struct Admission {
+    |                   ^^^^^^^^^
+
+error: struct `SessionAdmission` is never constructed
+   --> crates/chess-app/src/core.rs:132:19
+    |
+132 | pub(crate) struct SessionAdmission {
+    |                   ^^^^^^^^^^^^^^^^
+
+error: method `registry` is never used
+   --> crates/chess-app/src/core.rs:138:19
+    |
+137 | impl SessionAdmission {
+    | --------------------- method in this implementation
+138 |     pub(crate) fn registry(&self) -> &SessionRegistry {
+    |                   ^^^^^^^^
+
+error: struct `Running` is never constructed
+   --> crates/chess-app/src/core.rs:143:8
+    |
+143 | struct Running<H: Host> {
+    |        ^^^^^^^
+
+error: struct `Heartbeat` is never constructed
+   --> crates/chess-app/src/core.rs:152:8
+    |
+152 | struct Heartbeat {
+    |        ^^^^^^^^^
+
+error: associated items `start` and `stop` are never used
+   --> crates/chess-app/src/core.rs:158:8
+    |
+157 | impl Heartbeat {
+    | -------------- associated items in this implementation
+158 |     fn start(store: Store) -> Self {
+    |        ^^^^^
+...
+176 |     async fn stop(self) -> bool {
+    |              ^^^^
+
+error: enum `Parts` is never used
+   --> crates/chess-app/src/core.rs:186:6
+    |
+186 | enum Parts<H: Host> {
+    |      ^^^^^
+
+error: struct `Inner` is never constructed
+   --> crates/chess-app/src/core.rs:192:8
+    |
+192 | struct Inner<H: Host> {
+    |        ^^^^^
+
+error: struct `ShutdownReport` is never constructed
+   --> crates/chess-app/src/core.rs:200:19
+    |
+200 | pub(crate) struct ShutdownReport {
+    |                   ^^^^^^^^^^^^^^
+
+error: struct `Lifecycle` is never constructed
+   --> crates/chess-app/src/core.rs:209:19
+    |
+209 | pub(crate) struct Lifecycle<H: Host> {
+    |                   ^^^^^^^^^
+
+error: multiple associated items are never used
+   --> crates/chess-app/src/core.rs:218:25
+    |
+215 | impl<H: Host> Lifecycle<H> {
+    | -------------------------- associated items in this implementation
+...
+218 |     pub(crate) async fn open(host: H) -> Result<Self, LifecycleError> {
+    |                         ^^^^
+...
+245 |     pub(crate) fn phase(&self) -> Phase {
+    |                   ^^^^^
+...
+250 |     pub(crate) fn watch_phase(&self) -> watch::Receiver<Phase> {
+    |                   ^^^^^^^^^^^
+...
+254 |     pub(crate) async fn admit(&self, class: CommandClass) -> Result<Admission, Refused> {
+    |                         ^^^^^
+...
+262 |     pub(crate) async fn admit_sessions(&self) -> Result<SessionAdmission, Refused> {
+    |                         ^^^^^^^^^^^^^^
+...
+278 |     pub(crate) async fn job_queued(&self, _admitted: &Admission) {
+    |                         ^^^^^^^^^^
+...
+285 |     pub(crate) async fn create_fresh_store(&self) -> Result<SetAside, LifecycleError> {
+    |                         ^^^^^^^^^^^^^^^^^^
+...
+304 |     pub(crate) async fn restore_backup(
+    |                         ^^^^^^^^^^^^^^
+...
+331 |     pub(crate) async fn shutdown(&self, deadline: Duration) -> ShutdownReport {
+    |                         ^^^^^^^^
+
+error: function `shutdown_parts` is never used
+   --> crates/chess-app/src/core.rs:374:10
+    |
+374 | async fn shutdown_parts<H: Host>(
+    |          ^^^^^^^^^^^^^^
+
+error: function `publish_ready` is never used
+   --> crates/chess-app/src/core.rs:393:4
+    |
+393 | fn publish_ready(phase: &watch::Sender<Phase>) {
+    |    ^^^^^^^^^^^^^
+
+error: function `run_to_end` is never used
+   --> crates/chess-app/src/core.rs:404:10
+    |
+404 | async fn run_to_end<T: Send + 'static>(
+    |          ^^^^^^^^^^
+
+error: function `start` is never used
+   --> crates/chess-app/src/core.rs:412:10
+    |
+412 | async fn start<H: Host>(host: &H, opened: OpenedStore) -> Result<Running<H>, LifecycleError> {
+    |          ^^^^^
+
+error: function `start_services` is never used
+   --> crates/chess-app/src/core.rs:431:10
+    |
+431 | async fn start_services<H: Host>(
+    |          ^^^^^^^^^^^^^^
+
+error: function `ensure_roster` is never used
+   --> crates/chess-app/src/core.rs:456:10
+    |
+456 | async fn ensure_roster<H: Host>(host: &H, store: &Store) -> Result<(), LifecycleError> {
+    |          ^^^^^^^^^^^^^
+
+error: function `stop` is never used
+   --> crates/chess-app/src/core.rs:472:10
+    |
+472 | async fn stop<H: Host>(running: Running<H>, deadline: tokio::time::Instant) -> ShutdownReport {
+    |          ^^^^
+
+error: function `deregister` is never used
+   --> crates/chess-app/src/core.rs:504:10
+    |
+504 | async fn deregister(store: &Store) {
+    |          ^^^^^^^^^^
+
+error: enum `CancelMode` is never used
+  --> crates/chess-app/src/gateway.rs:33:17
+   |
+33 | pub(crate) enum CancelMode {
+   |                 ^^^^^^^^^^
+
+error: enum `DrawDecision` is never used
+  --> crates/chess-app/src/gateway.rs:39:17
+   |
+39 | pub(crate) enum DrawDecision {
+   |                 ^^^^^^^^^^^^
+
+error: variants `Unavailable` and `Transient` are never constructed
+  --> crates/chess-app/src/gateway.rs:47:5
+   |
+45 | pub(crate) enum ContextError {
+   |                 ------------ variants in this enum
+46 |     #[error("the game context is unavailable")]
+47 |     Unavailable,
+   |     ^^^^^^^^^^^
+...
+50 |     Transient,
+   |     ^^^^^^^^^
+   |
+   = note: `ContextError` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+error: constant `AUDIT_CAPACITY` is never used
+  --> crates/chess-app/src/gateway.rs:65:7
+   |
+65 | const AUDIT_CAPACITY: usize = 1024;
+   |       ^^^^^^^^^^^^^^
+
+error: struct `ActiveProfile` is never constructed
+  --> crates/chess-app/src/gateway.rs:68:8
+   |
+68 | struct ActiveProfile {
+   |        ^^^^^^^^^^^^^
+
+error: struct `PlannedComputerMove` is never constructed
+  --> crates/chess-app/src/gateway.rs:72:8
+   |
+72 | struct PlannedComputerMove {
+   |        ^^^^^^^^^^^^^^^^^^^
+
+error: function `plan_computer_move` is never used
+  --> crates/chess-app/src/gateway.rs:77:4
+   |
+77 | fn plan_computer_move(
+   |    ^^^^^^^^^^^^^^^^^^
+
+error: enum `AuditDecision` is never used
+   --> crates/chess-app/src/gateway.rs:129:17
+    |
+129 | pub(crate) enum AuditDecision {
+    |                 ^^^^^^^^^^^^^
+
+error: struct `AuditEntry` is never constructed
+   --> crates/chess-app/src/gateway.rs:136:19
+    |
+136 | pub(crate) struct AuditEntry {
+    |                   ^^^^^^^^^^
+
+error: struct `AuditLog` is never constructed
+   --> crates/chess-app/src/gateway.rs:145:8
+    |
+145 | struct AuditLog {
+    |        ^^^^^^^^
+
+error: methods `append` and `mark_engine_failure` are never used
+   --> crates/chess-app/src/gateway.rs:151:8
+    |
+150 | impl AuditLog {
+    | ------------- methods in this implementation
+151 |     fn append(&mut self, purpose: EnginePurpose, decision: AuditDecision) -> u64 {
+    |        ^^^^^^
+...
+171 |     fn mark_engine_failure(&mut self, seq: u64) {
+    |        ^^^^^^^^^^^^^^^^^^^
+
+error: function `lock_audit` is never used
+   --> crates/chess-app/src/gateway.rs:178:4
+    |
+178 | fn lock_audit(log: &Mutex<AuditLog>) -> MutexGuard<'_, AuditLog> {
+    |    ^^^^^^^^^^
+
+error: function `lock_active` is never used
+   --> crates/chess-app/src/gateway.rs:182:4
+    |
+182 | fn lock_active<H>(
+    |    ^^^^^^^^^^^
+
+error: struct `SearchRegistration` is never constructed
+   --> crates/chess-app/src/gateway.rs:188:8
+    |
+188 | struct SearchRegistration<'a, H> {
+    |        ^^^^^^^^^^^^^^^^^^
+
+error: trait `GameContextProvider` is never used
+   --> crates/chess-app/src/gateway.rs:201:18
+    |
+201 | pub(crate) trait GameContextProvider: Send + Sync {
+    |                  ^^^^^^^^^^^^^^^^^^^
+
+error: trait `LiveGameProvider` is never used
+   --> crates/chess-app/src/gateway.rs:208:18
+    |
+208 | pub(crate) trait LiveGameProvider: Send + Sync {
+    |                  ^^^^^^^^^^^^^^^^
+
+error: trait `AnalysisUsedSink` is never used
+   --> crates/chess-app/src/gateway.rs:212:18
+    |
+212 | pub(crate) trait AnalysisUsedSink: Send + Sync {
+    |                  ^^^^^^^^^^^^^^^^
+
+error: trait `EngineFactory` is never used
+   --> crates/chess-app/src/gateway.rs:220:18
+    |
+220 | pub(crate) trait EngineFactory: Send + Sync {
+    |                  ^^^^^^^^^^^^^
+
+error: struct `EngineGateway` is never constructed
+   --> crates/chess-app/src/gateway.rs:283:19
+    |
+283 | pub(crate) struct EngineGateway<F: EngineFactory, P, A: AnalysisUsedSink> {
+    |                   ^^^^^^^^^^^^^
+
+error: multiple associated items are never used
+   --> crates/chess-app/src/gateway.rs:297:19
+    |
+291 | / impl<F, P, A> EngineGateway<F, P, A>
+292 | | where
+293 | |     F: EngineFactory,
+294 | |     P: GameContextProvider + LiveGameProvider,
+295 | |     A: AnalysisUsedSink,
+    | |________________________- associated items in this implementation
+296 |   {
+297 |       pub(crate) fn new(engines: F, context_provider: P, analysis_used: A) -> Self {
+    |                     ^^^
+...
+309 |       pub(crate) async fn request(
+    |                           ^^^^^^^
+...
+319 |       pub(crate) async fn prepare_background_analysis(
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+329 |       async fn request_with_id(
+    |                ^^^^^^^^^^^^^^^
+...
+340 |       async fn prepare_request(
+    |                ^^^^^^^^^^^^^^^
+...
+368 |       async fn search_authorized(
+    |                ^^^^^^^^^^^^^^^^^
+...
+434 |       pub(crate) async fn analysis_engine_version(&self) -> Result<String, GatewayError> {
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^
+...
+439 |       pub(crate) fn audit(&self) -> Vec<AuditEntry> {
+    |                     ^^^^^
+...
+443 |       pub(crate) fn cancel(
+    |                     ^^^^^^
+...
+460 |       async fn computer_move(
+    |                ^^^^^^^^^^^^^
+...
+546 |       async fn computer_draw_decision(
+    |                ^^^^^^^^^^^^^^^^^^^^^^
+
+error: function `draw_decision` is never used
+   --> crates/chess-app/src/gateway.rs:616:4
+    |
+616 | fn draw_decision(score_white: Score, computer_side: Side) -> DrawDecision {
+    |    ^^^^^^^^^^^^^
+
+error: function `position_for` is never used
+   --> crates/chess-app/src/gateway.rs:630:4
+    |
+630 | fn position_for(position: &SearchPosition) -> Result<Position, GatewayError> {
+    |    ^^^^^^^^^^^^
+
+error: function `validate_and_normalize` is never used
+   --> crates/chess-app/src/gateway.rs:650:4
+    |
+650 | fn validate_and_normalize(
+    |    ^^^^^^^^^^^^^^^^^^^^^^
+
+error: methods `tag` and `game_id` are never used
+   --> crates/chess-app/src/gateway.rs:697:8
+    |
+696 | impl EnginePurpose {
+    | ------------------ methods in this implementation
+697 |     fn tag(self) -> &'static str {
+    |        ^^^
+...
+710 |     fn game_id(self) -> Option<GameId> {
+    |        ^^^^^^^
+
+error: function `priority_for` is never used
+   --> crates/chess-app/src/gateway.rs:724:4
+    |
+724 | fn priority_for(purpose: EnginePurpose) -> AnalysisPriority {
+    |    ^^^^^^^^^^^^
+
+error: function `policy_action` is never used
+   --> crates/chess-app/src/gateway.rs:731:4
+    |
+731 | fn policy_action(purpose: EnginePurpose) -> Option<(GameId, Action)> {
+    |    ^^^^^^^^^^^^^
+
+error: function `analysis_action` is never used
+   --> crates/chess-app/src/gateway.rs:757:4
+    |
+757 | fn analysis_action(purpose: EnginePurpose) -> Option<Action> {
+    |    ^^^^^^^^^^^^^^^
+
+error: enum `Query` is never used
+  --> crates/chess-app/src/protocol.rs:12:17
+   |
+12 | pub(crate) enum Query {
+   |                 ^^^^^
+
+error: enum `Reply` is never used
+  --> crates/chess-app/src/protocol.rs:17:17
+   |
+17 | pub(crate) enum Reply {
+   |                 ^^^^^
+
+error: struct `LegalMove` is never constructed
+  --> crates/chess-app/src/protocol.rs:22:19
+   |
+22 | pub(crate) struct LegalMove {
+   |                   ^^^^^^^^^
+
+error: enum `QueryFailure` is never used
+  --> crates/chess-app/src/protocol.rs:30:17
+   |
+30 | pub(crate) enum QueryFailure {
+   |                 ^^^^^^^^^^^^
+
+error: struct `FrontEndSession` is never constructed
+  --> crates/chess-app/src/protocol.rs:51:19
+   |
+51 | pub(crate) struct FrontEndSession<H: Host> {
+   |                   ^^^^^^^^^^^^^^^
+
+error: associated items `new` and `query` are never used
+  --> crates/chess-app/src/protocol.rs:56:19
+   |
+55 | impl<H: Host> FrontEndSession<H> {
+   | -------------------------------- associated items in this implementation
+56 |     pub(crate) fn new(core: Arc<Lifecycle<H>>) -> Self {
+   |                   ^^^
+...
+60 |     pub(crate) async fn query(&self, query: Query) -> Result<Reply, QueryFailure> {
+   |                         ^^^^^
+
+error: function `legal_moves` is never used
+  --> crates/chess-app/src/protocol.rs:79:4
+   |
+79 | fn legal_moves(fen: &str) -> Result<Reply, QueryFailure> {
+   |    ^^^^^^^^^^^
+
+error: function `internal_failure` is never used
+  --> crates/chess-app/src/protocol.rs:97:4
+   |
+97 | fn internal_failure(reason: &'static str) -> QueryFailure {
+   |    ^^^^^^^^^^^^^^^^
+
+error: method `restore_and_open_store` is never used
+  --> crates/chess-app/src/recovery.rs:82:25
+   |
+42 | impl CoreRecovery {
+   | ----------------- method in this implementation
+...
+82 |     pub(crate) async fn restore_and_open_store(
+   |                         ^^^^^^^^^^^^^^^^^^^^^^
+
+error: variants `MarkAnalysisUsed` and `Shutdown` are never constructed
+  --> crates/chess-app/src/session.rs:77:5
+   |
+70 | enum Message {
+   |      ------- variants in this enum
+...
+77 |     MarkAnalysisUsed {
+   |     ^^^^^^^^^^^^^^^^
+...
+90 |     Shutdown {
+   |     ^^^^^^^^
+
+error: methods `context`, `game_snapshot`, `shutdown`, and `mark_analysis_used` are never used
+   --> crates/chess-app/src/session.rs:113:8
+    |
+102 | impl SessionHandle {
+    | ------------------ methods in this implementation
+...
+113 |     fn context(&self) -> GameContext {
+    |        ^^^^^^^
+...
+117 |     fn game_snapshot(&self) -> Game {
+    |        ^^^^^^^^^^^^^
+...
+155 |     async fn shutdown(&self) -> Result<(), SessionError> {
+    |              ^^^^^^^^
+...
+166 |     pub(crate) async fn mark_analysis_used(
+    |                         ^^^^^^^^^^^^^^^^^^
+
+error: methods `on_job_queued` and `shutdown` are never used
+   --> crates/chess-app/src/session.rs:271:19
+    |
+198 | impl SessionRegistry {
+    | -------------------- methods in this implementation
+...
+271 |     pub(crate) fn on_job_queued(&self, signal: Arc<Notify>) {
+    |                   ^^^^^^^^^^^^^
+...
+280 |     pub(crate) async fn shutdown(&self) -> Result<(), SessionError> {
+    |                         ^^^^^^^^
+
+error: function `context_error` is never used
+   --> crates/chess-app/src/session.rs:435:15
+    |
+435 | pub(crate) fn context_error(error: StoreError) -> crate::gateway::ContextError {
+    |               ^^^^^^^^^^^^^
+
+error: function `stored_game_context` is never used
+   --> crates/chess-app/src/session.rs:444:10
+    |
+444 | async fn stored_game_context(store: &Store, game_id: GameId) -> Result<GameContext, StoreError> {
+    |          ^^^^^^^^^^^^^^^^^^^
+
+error: function `context_of` is never used
+   --> crates/chess-app/src/session.rs:451:21
+    |
+451 | pub(crate) async fn context_of(
+    |                     ^^^^^^^^^^
+
+error: function `imported_context` is never used
+   --> crates/chess-app/src/session.rs:496:4
+    |
+496 | fn imported_context(turn: Side) -> GameContext {
+    |    ^^^^^^^^^^^^^^^^
+
+error: could not compile `chess-app` (lib) due to 110 previous errors

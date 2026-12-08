@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-test-support = ["chess-engine/test-support"]
+test-support = ["chess-engine/test-support", "chess-store/test-support"]
 
 [dependencies]
 chess-engine.workspace = true
@@ -17,10 +17,13 @@ chess-rules.workspace = true
 sha2.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+getrandom.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+serde.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

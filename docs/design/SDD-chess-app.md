@@ -351,21 +351,33 @@ Formats owned by this block (sources: [A] §5.7): the PGN export contract (writt
 // design-level sketch, not compiled [UNV]
 pub struct CoreConfig { pub data_dir: DataDirChoice, pub build_version: String, /* timeouts, see 4.12 */ }
 pub struct DataDirChoice { pub path: PathBuf, pub source: DataDirSource }          // Flag | Env | Default
-// Test entry only (feature `test-support`). The store is NOT a seam (D-39); `data_dir` is the store's DataDir value.
-pub struct Seams { pub engine: Arc<dyn EngineFactory>, pub time: Arc<dyn TimeSource>,
-                   pub rng: Arc<dyn Rng>, pub data_dir: DataDir }
+// Test entry only (feature `test-support`); all implementation seams remain opaque.
+pub struct TestCoreBuilder { /* private fake engine, temp store, clock, RNG */ }
+pub struct TestCore { /* private Core and controllable test clock */ }
 pub struct BuildInfo { pub build_version: String, pub protocol_version: u32 }       // build_version is TEXT (XC-27)
 
 impl Core {
     /// Production wiring is inside this crate (TR-1.5): the UCI engine factory, the system clock and the
     /// OS random source are built here. Front-ends call this one.
     pub async fn open_default(cfg: CoreConfig) -> Result<Core, OpenError>;        // Ready or RecoveryMode, DD-APP-01
-    pub async fn open(cfg: CoreConfig, seams: Seams) -> Result<Core, OpenError>;  // tests (feature test-support)
     pub async fn open_for_calibration(cfg: CoreConfig) -> Result<Core, OpenError>; // refuses a directory that holds a store (D-73); DD-APP-20
     pub fn build_info(&self) -> BuildInfo;
     pub fn session(&self, trust: Trust) -> FrontEndSession;                        // Trust::{InProcess, Remote}
     pub async fn shutdown(&self, deadline: Duration);                              // suspend all games, emit ServerStopping
     pub fn state(&self) -> CoreState;                                              // Ready or NeedsRecovery(StoreProblem)
+}
+// `test_support` module, compiled only with feature `test-support`:
+impl TestCoreBuilder {
+    pub fn new() -> TestCoreBuilder; // creates isolated temporary store, fake engine, manual clock, seeded RNG
+    pub fn with_data_dir(self, path: PathBuf) -> TestCoreBuilder;
+    pub fn with_fault_plan(self, plan: test_support::FaultPlan) -> TestCoreBuilder;
+    pub fn with_clock(self, mono_ms: u64, wall_ms: i64) -> TestCoreBuilder;
+    pub fn with_rng_seed(self, seed: u64) -> TestCoreBuilder;
+    pub async fn build(self, cfg: CoreConfig) -> Result<TestCore, OpenError>;
+}
+impl TestCore {
+    pub fn core(&self) -> &Core;
+    pub fn advance_clock(&self, mono_delta_ms: u64, wall_delta_ms: i64);
 }
 /// Thin wrapper over the store's `DataDir::resolve`; the resolution logic has one owner, the store (TR-1.5).
 pub fn resolve_data_dir(flag: Option<&Path>, env: &dyn Fn(&str) -> Option<String>)
@@ -392,7 +404,7 @@ impl FrontEndSession {
 
 **IFP-APP-02 Event stream.** `EventStream` implements `futures::Stream<Item = EventEnvelope>`, where `EventEnvelope{game_id, seq, event}` (D-53). First item for a game subscription is a full `GameSnapshot`. For a game subscription `game_id` is the game and `seq` is that game's counter, strictly increasing and gap-free per subscription. For the global stream `game_id` is null and `seq` is a per-subscription counter that increases strictly but **may show a gap** after the receiver lagged: global events are notifications and the client re-queries, so no snapshot is sent to repair a gap. An event about one stored game, such as `AnalysisProgress`, names the game inside `event`, not in the envelope. A lagging receiver is resynchronised by a fresh `GameSnapshot` (DD-APP-02). Dropping the stream or calling `unsubscribe` detaches; when the last subscriber of a live game detaches the session suspends at once (D-14). **Attach window (UR-30):** a session that is new or resumed and has no subscriber yet suspends after 5 s (`ESTIMATE`). **Reconnect:** after a transport drop the session has already suspended (D-14), so a client reconnects with `ResumeGame` and then `subscribe` (architecture §5.1). The global stream (`subscribe_global`) carries `ServerStopping`, `StoreBacklog`, `AnalysisProgress` of stored games and `RatingsUpdated`; these four events are not part of a game subscription.
 
-**IFP-APP-03 Wire envelope.** A frame is `{id?, kind, body}` (D-53, architecture §5.2 and §5.6). `id` is a client-chosen request id; it is present on `command`, `query`, `subscribe`, `unsubscribe` and `subscribe_global` frames and is echoed on the `result` or `error` that answers them. `hello` and `event` frames carry **no `id`** (a pushed frame answers no request). An `error` for a frame that could not be decoded has no `id` unless one could be read from it. **Kinds (UR-29, decision 10; this SDD governs the exact shapes):** `hello` (first frame, carries `protocol_version`), `command`, `query`, `subscribe`, `unsubscribe`, `subscribe_global`, `result`, `error`, `event`. The body of an `event` frame is `EventEnvelope{game_id, seq, event}`. A frame that does not decode (bad JSON, unknown kind, unknown field, a frame before `hello`) is answered with the error code `MalformedFrame{reason}` (D-54, architecture §5.5; `reason` one of `bad_json`, `unknown_kind`, `unknown_field`, `before_hello`) and the transport closes the socket. The WebSocket close code is the server's choice (server design ASM-SRV-1) and is not fixed here. `ProtocolMismatch` keeps only the version mismatch. Encode and decode functions live in `chess-app::protocol::envelope` so `chess-server` and `desktop/src-tauri` share them [OBS A §5.2 "same JSON envelope"]. `check_version(client, server)` returns `ProtocolMismatch{server, client}`; the adapters call it and raise the error, as [A] §5.5 assigns [INF].
+**IFP-APP-03 Wire envelope.** A frame is `{id?, kind, body}` (D-53, architecture §5.2 and §5.6). `id` is a client-chosen request id; it is present on `command`, `query`, `subscribe`, `unsubscribe` and `subscribe_global` frames and is echoed on the `result` or `error` that answers them. `hello` and `event` frames carry **no `id`** (a pushed frame answers no request). An `error` for a frame that could not be decoded has no `id` unless one could be read from it. **Kinds (UR-29, decision 10; this SDD governs the exact shapes):** `hello` (first frame, carries `protocol_version`), `command`, `query`, `subscribe`, `unsubscribe`, `subscribe_global`, `result`, `error`, `event`. The body of an `event` frame is `EventEnvelope{game_id, seq, event}`; event body shapes are in §11.11.5. Command/query request bodies and reply payloads are in §11.11.1–.4. A frame that does not decode (bad JSON, unknown kind, unknown field, a frame before `hello`) is answered with the error code `MalformedFrame{reason}` (D-54, architecture §5.5; `reason` one of `bad_json`, `unknown_kind`, `unknown_field`, `before_hello`) and the transport closes the socket. The WebSocket close code is the server's choice (server design ASM-SRV-1) and is not fixed here. `ProtocolMismatch` keeps only the version mismatch. Encode and decode functions live in `chess-app::protocol::envelope` so `chess-server` and `desktop/src-tauri` share them [OBS A §5.2 "same JSON envelope"]. `check_version(client, server)` returns `ProtocolMismatch{server, client}`; the adapters call it and raise the error, as [A] §5.5 assigns [INF].
 
 **File transfer (decision 9, XC-20, UR-35; D-49).** File contents travel **inside frames as base64 bytes**; no HTTP upload or download route and no dialog plugin exist. A remote (WebSocket) or Tauri session sends and receives `FileRef::Bytes`; only an in-process CLI session may use `FileRef::Path` (DD-APP-15). Browser: file input in, Blob download out. Desktop: the shell writes an export to the user's Downloads folder and rewrites the reply (D-55). **Export reply (D-55):** `ExportPgn` and `ExportData` return `ExportedFile{name, media_type, content}` where `content` is `Bytes{base64}` or `Saved{path}`. The core returns `Bytes` to a remote or Tauri session; the Tauri shell writes the file and rewrites `content` to `Saved{path}` before the reply reaches the UI; an in-process CLI export that names an output file gets `Saved{path}` from the core. A write that fails gives `ExportWriteFailed{cause}` (`folder_missing`, `permission_denied`, `disk_full`, `io_error`), raised by the Tauri shell and by `ImportExportService` for a CLI `--output` or `FileRef::Path`; no partial file is left at the final name (temp file, then rename) and the game and the store are unchanged. Limits: PGN file 10 MB (TBD-25, `ESTIMATE`); archive file about 24 MiB through a frame (TBD-35, `ESTIMATE`, from the 32 MiB message cap and the 4/3 growth of base64 `[INF]`). A file over its limit is rejected **before it is read** with `ValidationFailed{field: file, reason: too_large}`; the message gives the limit, the file size and, for an archive, the CLI alternative (NFR-9). The limit numbers are in the message text only: `ValidationFailed` has `{field, reason}` and the architecture (§5.5, §4.8) adds no structured fields, so a client does not parse them (FIND-JR-019, OQ-APP-010). The store is unchanged. A CLI import by path has no frame limit. The limit restricts DAT-2 and IF-5 for the GUI path only (CR-9.5).
 
@@ -400,19 +412,20 @@ impl FrontEndSession {
 
 **IFP-APP-05 Shutdown.** `Core::shutdown(deadline)` first closes command admission and emits `ServerStopping` on the global stream. It tells `AnalysisWorker` to stop claiming jobs, then suspends every live session with its journal flush. The worker is joined before Core closes or drops the Store and returns. An active background ply may finish and be upserted only if it completes before the shared shutdown deadline; otherwise the worker cancels the active engine request, discards its incomplete response, and writes no partial evaluation. It stops heartbeating the active job and exits. The job can remain `running` until its existing 10 s claim lease is stale, after which a worker can reclaim it; per-ply upserts resume from the last complete evaluation, and Store owner checks prevent the former worker from writing after ownership changes (DD-APP-13; Store SDD 3.11.7). Shutdown success means no worker can still use the Store. The 5 s bound remains an ESTIMATE, not a reason to drop a live task or close the Store underneath it; if cancellation or an in-progress Store operation crosses the deadline, orderly join and Store lifetime take precedence over the estimate. No new command, event, Store API, or persisted field is introduced ([A] §4.8 table; CR-44, G2 review pending). *Dated note 2026-12-03 (v1.0.4, §11.9):* G2 at `chess-4wb` is passed with conditions. The clause "Store owner checks prevent the former worker from writing after ownership changes" is superseded by §11.9 C7; heartbeat and `NotOwner` by C3; engine pool shutdown order by C7.
 
-**IFP-APP-06 Curated `pub use` surface (TR-1.4, D-38).** What a front-end may use from below `chess-app` is **exactly** the list of named `pub use` items in `lib.rs`. No glob re-exports. `chess-cli`, `chess-server` and `desktop/src-tauri` name no other type from `chess-rules`, `chess-domain`, `chess-store` or `chess-engine`. Initial list (`[INF]` from the triage; each item names its consumer; confirmed at the joint review):
+**IFP-APP-06 Curated `pub use` surface (TR-1.4, D-38).** What a front-end may use from below `chess-app` is **exactly** the list of named `pub use` items in `lib.rs`. No glob re-exports. `chess-cli`, `chess-server` and `desktop/src-tauri` name no other type from `chess-rules`, `chess-domain`, `chess-store` or `chess-engine`. Initial list (`[INF]` from the triage; each item names its consumer; confirmed at the joint review; protocol items amended by CR-213/B32, CR-214/B33, and CR-215/B34 in §11.11):
 
 | Item | Origin | Consumer |
 |---|---|---|
-| `Core`, `CoreConfig`, `CoreState`, `OpenError`, `Trust`, `FrontEndSession`, `EventStream`, `BuildInfo` | this crate | all three front-ends |
+| `Core`, `CoreConfig`, `FrontEndKind`, `CoreState`, `StoreProblem`, `OpenError`, `BlockReason`, `CorrelationId`, `StoreUnavailableCause`, `BackupFailureCause`, `Trust`, `FrontEndSession`, `EventStream`, `BuildInfo` | this crate | all three front-ends |
 | `resolve_data_dir`, `DataDirChoice`, `DataDirSource`, `ConfigError`, `new_game_uuid` | this crate | `chess-cli`, `chess-server`, `src-tauri` (data directory, CLI game uuid) |
-| `Command`, `Query`, `Reply`, `Event`, `EventEnvelope`, `GameSnapshot`, `ProtocolError`, `ErrorCode`, envelope encode/decode and `check_version` | `protocol` | all three; `chess-server` and `src-tauri` encode and decode frames |
-| `GameId`, `PlayerId`, `GameSetup`, `Mode`, `Matchup`, `ClockSpec`, `Category`, `Preferences` (the domain value types that appear in commands, with their feature-gated `ts-rs` derive, TR-11) | `chess-domain` | all three |
+| `Command`, `Query`, `Reply`, `Event`, `EventEnvelope`, `GameSnapshot`, `GamePlayersSnapshot`, `PlayerSnapshot`, `PlySnapshot`, `LegalMove`, `PlayerListItem`, `GameListItem`, `GameFilter`, `GameSummary`, `GameDetails`, `GameTag`, `VariationDetail`, `MoveEval`, `GameAnalysis`, `EloChanges`, `EloDelta`, `ParsedMove`, `FileRef`, `ExportedFile`, `ExportedFileContent`, `EcoResolutions`, `EcoMismatch`, `ImportId`, `ImportPlan`, `ImportChoice`, `ImportConflictId`, `ImportResolution`, `DuplicatePolicy`, `AnalysisPurpose`, `AnalysisScore`, `AnalysisProgressKind`, `CreateFreshStoreResult`, `ProtocolError`, `ErrorCode`, envelope encode/decode and `check_version` | `protocol` | all three; `chess-server` and `src-tauri` encode and decode frames; exact wire fields are in §11.11. `Hello` and `MalformedFrameReason` remain transport-internal |
+| `GameId`, `PlayerId`, `GameSetup`, `Mode`, `Matchup`, `ClockSpec`, `Category`, `Preferences`, `PlayerKind`, `Side`, `ActionKind`, `GameState`, `ClockSync`, `WallMs`, `Track`, `PlayerStats`, `RatingPoint`, `GameStatus`, `GameResult`, `EndReason`, `VoidReason`, `EcoCode` (domain value types directly named by protocol fields; feature-gated `ts-rs` derive, TR-11) | `chess-domain` | all three |
+| `EvalFlag`, `JobState` (store value types directly named by protocol fields; feature-gated `ts-rs` derive, TR-11) | `chess-store` | all three |
 | `BoardGrid`, `BoardStyle`, `BoardView`, `Orientation`, `Cell`, `Shade`, `Highlight` (the whole set; "and the other cell types" is struck, FIND-JR-005) | `chess-domain` | `chess-cli` (TUI `BoardWidget`, `PlainRunner`; the CLI calls `BoardGrid::from_fen(fen, &BoardView, style, orientation)`) |
-| `Seams`, `Core::open`, `Core::open_for_calibration`, `calibration::run`, `CalibrationPlan`, `CalibrationReport`, `CalibrationError` | this crate | `chess calibrate` and tests; `Seams` and `Core::open` behind the `test-support` feature |
-| `FakeEngine` factory (`test_support::fake_engine_factory()` (proposed name), returning an `Arc<dyn EngineFactory>`) and the temp-directory store helper (`test_support::temp_data_dir()` (proposed name), returning a `DataDir`) | this crate, re-exporting the engine's `FakeEngine` and the store's `DataDir` constructor | tests of `chess-cli`, `chess-server`, `desktop/src-tauri`; Cargo feature `test-support` only, not compiled into a release build (architecture §5.7 "Test support", FIND-JR-006) |
+| `Core::open_for_calibration`, `calibration::run`, `CalibrationPlan`, `CalibrationReport`, `CalibrationError` | this crate | `chess calibrate`; field/signature inventory below is bounded by OQ-APP-011 |
+| `test_support::{TestCoreBuilder, TestCore, FaultPlan}` | this crate; `FaultPlan` is re-exported only inside this feature-gated module | tests of `chess-cli`, `chess-server`, `desktop/src-tauri`; feature `test-support` only, absent from release builds; no public `Seams`, `EngineFactory`, `AppEngine`, `EngineShutdownHandle`, `TimeSource`, `Rng` or `DataDir` |
 
-`DataDir` is **not** re-exported in a release build; under `test-support` only the helper above returns one. The `test-support` feature makes `chess-app` use the `test-support` feature of `chess-engine` (the `FakeEngine`) and of `chess-store` (`FaultPlan`); both edges already exist, so the crate graph does not change. The list is checked by FF-1 (a test compares the crate's public items with this table). Revisit if the list exceeds about 15 items or a front-end needs a new lower-crate type twice (D-38 revisit trigger).
+The opaque builder owns the temp `DataDir`, internal fake factory, manual clock and seeded RNG. `with_fault_plan` accepts `test_support::FaultPlan`; the helper is re-exported only from the feature-gated test-support module. The builder's default fake engine is configured internally. The list is checked by FF-1 (a test compares the crate's public items with this table). Revisit if the list exceeds about 15 items or a front-end needs a new lower-crate type twice (D-38 revisit trigger).
 
 Routing of every protocol item (the contract between DD-APP-02 and the services). Items from [A] §5.1; "to" is the owning part:
 
@@ -1225,7 +1238,7 @@ Shapes the app maps (not renamed): `reset_player` fails with `UnlistedUnfinished
 
 ### DD-APP-17 Edge seams
 - **Type:** traits and one struct. **Traces:** principle 2 as amended, [A] §4.1 Edges, §5.7, §9 (fake engine, fake clock, temp-directory store), D-39.
-- **Function:** `Seams { engine: Arc<dyn EngineFactory>, time: Arc<dyn TimeSource>, rng: Arc<dyn Rng>, data_dir: DataDir }`. `dyn` is kept only where more than one real implementation exists: the UCI engine and `FakeEngine`; the system clock and a fake clock; the OS random source and a seeded one. **The store and the journal are not seams** (`Store`, `MoveJournal`, `JournalWriter` are concrete; no `JournalPort`, no in-memory store double). Internal traits: `GameContextProvider` (read-only game state for the gateway; D-74: `context(game_id) -> Result<GameContext, ContextError>`, implemented by `SessionRegistry` with the live snapshot and the `get_game` fallback, fail closed; `pub(crate)`, not re-exported), `SessionControl` (void preparation, for `PlayerService`), `AnalysisUsedSink` (the gateway's single write). `TimeSource` and `Rng` are **defined in `chess-domain`**; their implementations are in `production.rs` (system) and in test code (fake). **`EngineFactory` is defined in `chess-app` (`seams.rs`) and the production factory is written here too**, over the concrete spawn API that `chess-engine` publishes (`EnginePool` and its handles; the engine has no edge to `chess-app` and needs no factory trait; ruling 6 of 2026-11-01, FIND-JR3-003). `FakeEngine` (from `chess-engine` behind its `test-support` feature) implements the same `Engine` trait, and the fake factory in this crate wraps it. The exact public constructor names are the engine SDD's to cite (OQ-APP-014). **Test factory (FIND-JR-006, architecture §5.7 "Test support"):** under this crate's `test-support` feature, `chess-app` offers a `FakeEngine` factory and a temp-directory-store helper (IFP-APP-06), so the tests of `chess-cli`, `chess-server` and `desktop/src-tauri` build a `Core` through `Core::open(cfg, Seams)` without an edge to `chess-engine` or `chess-store`. Nothing in it is compiled into a release build. Tests use a `Store` over a temporary directory with `FaultPlan` (store DD-ST-024). FF-2 watches the core integration suite's run time; if it exceeds its budget (set at the first run, `ESTIMATE`) a trait and a fake are introduced then, mechanically.
+- **Function:** `Seams { engine: Arc<dyn EngineFactory>, time: Arc<dyn TimeSource>, rng: Arc<dyn Rng>, data_dir: DataDir }`. `dyn` is kept only where more than one real implementation exists: the UCI engine and `FakeEngine`; the system clock and a fake clock; the OS random source and a seeded one. **The store and the journal are not seams** (`Store`, `MoveJournal`, `JournalWriter` are concrete; no `JournalPort`, no in-memory store double). Internal traits: `GameContextProvider` (read-only game state for the gateway; D-74: `context(game_id) -> Result<GameContext, ContextError>`, implemented by `SessionRegistry` with the live snapshot and the `get_game` fallback, fail closed; `pub(crate)`, not re-exported), `SessionControl` (void preparation, for `PlayerService`), `AnalysisUsedSink` (the gateway's single write). `TimeSource` and `Rng` are **defined in `chess-domain`**; their implementations are in `production.rs` (system) and in test code (fake). **`EngineFactory` is defined in `chess-app` (`seams.rs`) and the production factory is written here too**, over the concrete spawn API that `chess-engine` publishes (`EnginePool` and its handles; the engine has no edge to `chess-app` and needs no factory trait; ruling 6 of 2026-11-01, FIND-JR3-003). `FakeEngine` (from `chess-engine` behind its `test-support` feature) implements the same `Engine` trait, and the fake factory in this crate wraps it. The exact public constructor names are the engine SDD's to cite (OQ-APP-014). **Test factory (FIND-JR-006, architecture §5.7 "Test support"):** under this crate's `test-support` feature, `chess-app` offers the opaque `test_support::TestCoreBuilder` and test harness (IFP-APP-06), so the tests of `chess-cli`, `chess-server` and `desktop/src-tauri` build a `Core` without an edge to `chess-engine` or `chess-store`. Nothing in it is compiled into a release build. Tests use a `Store` over a temporary directory with `FaultPlan` (store DD-ST-024); the builder accepts that plan without exposing `DataDir` or engine implementation types. FF-2 watches the core integration suite's run time; if it exceeds its budget (set at the first run, `ESTIMATE`) a trait and a fake are introduced then, mechanically.
 - **Failure behaviour:** each trait returns typed errors, never panics on an expected condition.
 - **Rationale:** tests substitute the edges that have two real implementations; the traits are also the dependency-inversion points that remove cycles (4.4). A generic `Core<S>` would spread through three front-end crates for the benefit of tests only, and a `dyn Store` with boxed futures would duplicate a 40-method surface (D-39).
 - **Verification:** all `CT-APP` groups run on the fake engine and clock over a temp-directory store. **Code:** `seams.rs`, `production.rs`.
@@ -1774,13 +1787,15 @@ Source: `.pm/CORE-public-api-proposal-2026-12-04.md`. Where this section differs
 |---|---|
 | `CoreConfig` | `{data_dir: DataDirChoice, build_version: String, front_end: FrontEndKind}`. No timeout fields: the §4.12 values stay constants |
 | `FrontEndKind` | `{Cli, Server, Desktop}`. Names the front-end that opened the core; the core needs it for `StoreOptions.process.kind` |
-| `OpenError` | `Blocked(BlockReason)`, `StoreUnavailable{cause}`, `Internal{id}`. `BlockReason {SchemaTooNew{db_version, app_version}, OtherVersionRunning{version, kind}, BackupFailed{cause}}`. No field carries a path, SQL text or a lower-crate type |
-| `StoreProblem` | `{Missing, Corrupt}`, mapped from the existing `RecoveryProblem` |
+| `OpenError` | `Blocked(BlockReason)`, `StoreUnavailable{cause: StoreUnavailableCause}`, `Internal{id: CorrelationId}`. No field carries a path, SQL text or a lower-crate type |
+| `BlockReason` | `{SchemaTooNew{db_version: u32, app_version: u32}, OtherVersionRunning{version: String, kind: String}, BackupFailed{cause: BackupFailureCause}}` |
+| `CorrelationId` | Opaque app-owned newtype over `u64`, private field, no public constructor or raw-value accessor. `Display` writes the unsigned numeric value in base-10 ASCII with no prefix or padding; this stable representation is the diagnostic identifier consumers may show or copy. |
+| `StoreProblem` | `{Missing, Corrupt}`, mapped from the existing `RecoveryProblem`; consumers match these variants through `CoreState::NeedsRecovery` |
 | `ConfigError` | `NoDataDir`: no flag, no `CHESS_DATA_DIR` and no `HOME` |
 | `CoreState` | `Ready`, `NeedsRecovery(StoreProblem)`, `Closed` (item 2) |
 | `BuildInfo` | As in IFP-APP-01. The `protocol_version` constant arrives with the protocol module |
 
-`Trust`, `FrontEndSession`, `EventStream` and `ProtocolError` are protocol work and are not defined here. If, and only if, `EventStream` needs it, one standard async stream library may be added to `chess-app` (the proposal's candidate is the `futures` `Stream` trait), after security and licence vetting. None is added or vetted by this amendment. The `EngineFactory` difference between code and design (proposal 1b, G1) is **not** covered.
+`Trust`, `FrontEndSession`, `EventStream` and `ProtocolError` are protocol work and are not defined here. `test_support::TestCoreBuilder` is opaque; its methods configure an internal fake engine, isolated temporary store, optional store `FaultPlan`, initial manual clock values (monotonic milliseconds as `u64`, wall milliseconds as `i64`), and deterministic RNG seed (`u64`). `build` returns an opaque `TestCore`; `core()` borrows the Core for normal API tests, and `advance_clock` advances both clocks by the supplied millisecond deltas. It exposes no engine factory/handle, clock or RNG trait object, or store `DataDir` type. The module and all its items are absent unless the `test-support` feature is enabled. If, and only if, `EventStream` needs it, one standard async stream library may be added to `chess-app` (the proposal's candidate is the `futures` `Stream` trait), after security and licence vetting. None is added or vetted by this amendment. The `EngineFactory` difference between code and design (proposal 1b, G1) is **not** covered.
 
 **2. Recovery succeeds but the following start fails** (`CreateFreshStore` and `RestoreBackup`). The core closes: the command returns `StoreUnavailable{cause}` telling the user to close and reopen; the state becomes `Closed`; later commands are refused. The log records that the recovery succeeded, including the set-aside report, which would otherwise be lost on this path. The next `open_default` runs the normal start, and the roster step completes itself. ST-APP-1 gains: `NeedsRecovery --> Closed` on this event. `ApplyDataImport` is not covered here (it waits for `chess-a0r.3.13`).
 
@@ -1800,6 +1815,10 @@ Source: `.pm/CORE-public-api-proposal-2026-12-04.md`. Where this section differs
 
 #### 11.10.1 Review additions of 2026-12-05 (`docs/engineering/review-cr59-app-interface.md`, FIND-CR59-02 to -07; not re-reviewed, not built)
 
+*Dated amendment 2026-12-07 (CR-207, local B26; approved option 1, decision `.3.207.1`).* The prior external `Core::open(cfg, Seams)`/public `Seams` test entry described in §§4.7.1, 4.11.17 and 11.10.2–.3 is superseded by the opaque `test_support::TestCoreBuilder` contract. Internal `Core::open`/`Seams` remain implementation details. `StoreProblem` and `BlockReason` are named app-owned public types with the exact variants and fields in the startup table above. `CorrelationId` is an opaque app-owned `u64` newtype: no public constructor or raw-value accessor; its `Display` is the unsigned decimal value without prefix/padding, stable for diagnostic correlation. The test-only external entry is `test_support::TestCoreBuilder` and opaque `TestCore`, as specified in IFP-APP-01/06; it internally supplies the fake engine, temporary store, clock and RNG, with optional `FaultPlan`, initial time values and RNG seed. `Seams`, `EngineFactory`, `AppEngine`, `EngineShutdownHandle`, `TimeSource`, `Rng`, and `DataDir` remain non-public to fixture crates. No source, dependency, or runtime behavior changes are authorized by this amendment.
+
+**Bounded calibration signature inventory (CR-207).** IFP-APP-04 specifies `Core::open_for_calibration(CoreConfig) -> Result<Core, OpenError>` and `calibration::run(&Core, CalibrationPlan) -> Result<CalibrationReport, CalibrationError>`; IFP-APP-06 lists those names. The SDD does not specify the public fields/variants of `CalibrationPlan`, `CalibrationReport`, or `CalibrationError`, nor all nested types; OQ-APP-011 remains open. This is an independent calibration contract gap, not resolved by CR-207 and not a reason to expand the Core test-support builder. No calibration behavior is designed here.
+
 **Teardown and refusal (item 2; FIND-CR59-02).** This path reaches `Closed` without a `shutdown` call. Before the failing command replies, the core stops whatever the failed start had created (sessions, worker, engine), stops the process heartbeat and releases its process registration as `shutdown` does, drops the Store handle so that every lock it holds is released, and flushes the log. A later `open_default`, in the same process or another, can then open the directory. In `Closed`, every later command, recovery commands included, and every query is refused with the refusal a closed core already gives (crate-private `Refused::Closing`); its protocol error is open (question Q-CR59-1). `state()` returns `Closed`; a later `shutdown` returns at once.
 
 **Open error mapping (item 1; FIND-CR59-04).** Field types: `db_version`, `app_version`: `u32`. `version`, `kind`: `String`, as the Store reports them (`kind` is `cli`, `server` or `desktop` for known front-ends). `id`: the correlation id of the diagnostic log (`CorrelationId`). `StoreUnavailable.cause`: an app-owned enum `{DiskFull, ReadOnly, Permission, Io(std::io::ErrorKind), Busy, InUse, DurabilityUnsupported{errno: i32}}`. `BackupFailed.cause`: an app-owned enum `{TargetExists, Io(std::io::ErrorKind), CopyFailed, VerifyFailed}`.
@@ -1817,6 +1836,8 @@ Source: `.pm/CORE-public-api-proposal-2026-12-04.md`. Where this section differs
 | Any other `StoreError`, a roster generation failure, a worker start failure, a failed life-cycle task | `Internal{id}`, logged under that id |
 
 A failed roster insert follows the rows above for its `StoreError`.
+
+*Dated amendment 2026-12-07 (CR-205, local B24; Brian Prascher approved option 1 on 2026-12-07).* The app-owned type of `StoreUnavailable.cause` is `StoreUnavailableCause`, with exactly these variants: `{DiskFull, ReadOnly, Permission, Io(std::io::ErrorKind), Busy, InUse, DurabilityUnsupported{errno: i32}}`. The app-owned type of `BackupFailed.cause` is `BackupFailureCause`, with exactly these variants: `{TargetExists, Io(std::io::ErrorKind), CopyFailed, VerifyFailed}`. This names the types already specified above; it adds, removes, or changes no cause variant or mapping behavior. Both names are included in the curated root export list in IFP-APP-06 below. This amendment does not claim the final human G2 gate `.204.17` has passed.
 
 **Verification means (FIND-CR59-03, -05; planned, Not Run).**
 
@@ -1867,6 +1888,156 @@ Core closes admission and stops and joins the worker and session actors under IF
 | Fake and lifecycle failure reporting | Verify the fake shutdown handle completes without an engine process and the Core lifecycle reaches `Closed` in order. Exercise the existing shutdown-task failure condition and verify the failure is not reported as a clean completion. |
 
 Independent review of this amendment and implementation evidence remain pending.
+
+### 11.11 Dated protocol schema amendment (CR-213/B32 and CR-214/B33, 2026-12-07; decision approved, text pending independent review)
+
+Brian Prascher approved the B32 schema package on 2026-12-07 (`chess-a0r.3.213.1`) and accepted the recommended defaults for B33 on 2026-12-07 (`chess-a0r.3.214.1`). The authoritative decision records are [B32](../../.pm/CR-AppCore-G2-protocol-surface-delta-2026-12-07.md), [B33](../../.pm/CR-AppCore-G2-protocol-unresolved-B33-2026-12-07.md), and the [B33 baseline record](../../.pm/B33-baseline-record-2026-12-07.md). This section is the normative typed Part A contract for those changes. It supersedes earlier alternatives or open schema choices for these named public wire items; unchanged operation behavior and serialization rules remain in force. It records schema only: no runtime behavior, persistence, service ownership, or architecture is added. The B33 decisions complete the unresolved B32 rows and do not reopen B32-fixed decisions. This SDD amendment remains pending independent review; approval of the decisions is not approval of this text.
+
+The existing DD-APP-03 serialization/privacy constraints remain controlling: serde adjacent tags `{kind,body}`, UUID identifiers as strings, millisecond times and counts safe for TypeScript numbers, unknown inbound fields denied, and no `Option<Option<_>>`. Optional fields below use the existing serialization convention. Existing command semantics, authorization, confirmation, errors, stream sequencing, degraded snapshots, and file transfer behavior are unchanged.
+
+#### 11.11.1 Command request shapes
+
+Fields shown are the complete accepted request shapes. Existing prose elsewhere remains authoritative for operation behavior.
+
+| Command | Request body |
+|---|---|
+| `RegisterPlayer` | `{name:String, category:Category}` |
+| `RenamePlayer` | `{player_id:PlayerId, name:String}` |
+| `ArchivePlayer` | `{player_id:PlayerId, confirmed:bool}` |
+| `UpdatePreferences` | `{player_id:PlayerId, preferences:Preferences}`; whole replacement |
+| `GenerateComputerPlayers` | `{category:Category, count:u32}` |
+| `StartGame` | `{game_uuid:Uuid, setup:GameSetup}`; no start timestamp |
+| `ResumeGame`, `DetachGame` | `{game_id:GameId}` |
+| `MakeMove` | `{game_id:GameId, ply:u32, mv:String}`; `mv` is UCI and `ply` is the stale-position guard |
+| `Takeback` | `{game_id:GameId, ply:u32}`; `ply` is the stale-position guard; core computes the target |
+| `OfferDraw` | `{game_id:GameId}` |
+| `RespondDraw` | `{game_id:GameId, accept:bool}` |
+| `Resign` | `{game_id:GameId, side:Side, confirmed:bool}` |
+| `Pause`, game `Resume`, `Step`, `CancelEngine`, `RetryEngine`, `StopAnalysis` | `{game_id:GameId}`; `ResumeGame` remains session reattachment |
+| `SetMoveDelay` | `{game_id:GameId, delay_ms:u32}`; 0 means no delay; the full `u32` range is representable, with no additional maximum |
+| `Abort` | `{game_id:GameId, confirmed:bool}` |
+| `VoidUnreadableGame` | `{game_id:GameId}` |
+| `ImportPgn` | `{file:FileRef, on_duplicate:DuplicatePolicy, eco?:EcoResolutions}`; `DuplicatePolicy = Ask | Skip | KeepBoth` |
+| `ResolveImport` | `{import_id:ImportId, eco:EcoResolutions}` |
+| `CancelImport` | `{import_id:ImportId}` |
+| `ImportFen` | `{fen:String}` |
+| `PreviewDataImport` | `{file:FileRef}` |
+| `ApplyDataImport` | `{plan:ImportPlan, confirmed:bool, eco:Option<EcoResolutions>}` |
+| `CreateFreshStore` | `{}` |
+| `RestoreBackup` | `{confirmed:bool}`; source is the latest verified local automatic backup, with no selector |
+| `SaveVariation`, `DeleteVariation` | `{game_id:GameId, from_ply:u32, moves:Vec<String>}`; `moves` is the SAN sequence from the anchor |
+| `SelectProfile` | `{player_id:PlayerId}` |
+| `ResetPlayerData` | `{player_id:PlayerId, confirmed:bool, void_game_ids:Vec<GameId>}` |
+
+`ExportData` is a query, not a command. `ArchivePlayer` has one variant combining target and confirmation. The two `Resume` purposes retain distinct variants: `ResumeGame` reattaches to a session and `Resume` unpauses a game. `DeleteVariation` replays the SAN list and regenerates canonical PGN text internally; it does not accept PGN text or a variation identifier.
+
+#### 11.11.2 Query request shapes
+
+| Query | Request body |
+|---|---|
+| `ListUnfinishedGames` | `{player_id:PlayerId}` |
+| `ListPlayers` | `{kind:Option<PlayerKind>, include_archived:bool}`; `None` means all kinds |
+| `GetPreferences`, `GetPlayerStats`, `GetRatingHistory` | `{player_id:PlayerId}`; rating history returns both tracks |
+| `ListGames` | `{filter:GameFilter}` where `GameFilter { player_id:Option<PlayerId> }`; includes every status, including voided, aborted, imported, and custom-start games |
+| `GetGame`, `GetGameAnalysis`, `ExportPgn` | `{game_id:GameId}` except `ExportPgn` additionally has `output:Option<FileRef>` |
+| `ExportData` | `{output:Option<FileRef>}`; one archive of all games, Players, ratings, and settings, with no filter |
+| `LegalMoves` | `{fen:String}` |
+| `ParseMove` | `{game_id:GameId, ply:u32, text:String}` |
+| `Analyze` | `{purpose:AnalysisPurpose, multipv:u32}`; MultiPV is 1–5, default 3 |
+
+`AnalysisPurpose` is the adjacent-tagged union `Live{game_id:GameId} | WhatIf{game_id:GameId, fen:String} | PostGame{game_id:GameId} | FreeAnalysis{fen:String}`. `Calibration` is not a purpose. `ImportId` serializes as a UUID string, consistent with the existing identifier rule. Existing `AnalysisKind` policy and runtime meaning are unchanged. `ExportPgn.output` accepts `FileRef::Path` only for an in-process CLI request; remote and Tauri sessions use the existing bytes flow. `ExportData` retains B32's all-data scope; CLI output-path, remote/Tauri `Bytes`, and the established Tauri `Saved` rewrite behavior remain as already specified.
+
+#### 11.11.3 Snapshot and app-owned projection types
+
+`GameSnapshot` retains its existing top-level fields and semantics: `setup:GameSetup`, `players:GamePlayersSnapshot`, `plies:Vec<PlySnapshot>`, `legal_moves:Vec<LegalMove>`, `clocks:ClockSync`, `state:GameState`, `allowed_actions:Vec<ActionKind>`, and `seq:u64`.
+
+| Type | Exact fields |
+|---|---|
+| `GamePlayersSnapshot` | `{white:PlayerSnapshot, black:PlayerSnapshot}` |
+| `PlayerSnapshot` | `{player_id:PlayerId, name:String, kind:PlayerKind}` |
+| `PlySnapshot` | `{san:String, uci:String, fen:String, timestamp:WallMs, clocks:ClockSync}`; ordered vector position is the ply ordinal; no `ply` or `think_ms` field |
+| `LegalMove` | `{uci:String, san:String}` |
+| `PlayerListItem` | `{player_id:PlayerId, name:String, kind:PlayerKind, category:Option<Category>, archived:bool}` |
+| `GameListItem` | `{game_id:GameId, opponent_id:PlayerId, opponent_name:String, mode:Mode, started_at:WallMs, ply:u32}` |
+| `GameFilter` | `{player_id:Option<PlayerId>}` |
+| `GameSummary` | `{game_id:GameId, white_id:PlayerId, black_id:PlayerId, white_name:String, black_name:String, status:GameStatus, mode:Mode, started_at:Option<WallMs>, result:Option<GameResult>, plies:u32, custom_start:bool, void_reason:Option<VoidReason>}`; nullable when an imported or unfinished row has no value |
+| `GameTag` | `{name:String, value:String}`; app-owned projection of a canonical PGN header pair, with no Store row key |
+| `GameDetails` | `{snapshot:GameSnapshot, tags:Vec<GameTag>, eco:Option<EcoCode>, opening_name:Option<String>, variations:Vec<VariationDetail>}`; `tags` is required and non-null; it excludes `ECO` and `Opening`, which remain in the separate `eco` and `opening_name` fields |
+| `VariationDetail` | `{from_ply:u32, pgn:String, created_at:WallMs}` |
+| `MoveEval` | `{ply:u32, cp:Option<i32>, mate:Option<i32>, best_uci:Option<String>, cp_loss:Option<u32>, flag:Option<EvalFlag>, depth:Option<u32>, engine_version:String}`; no `game_id` member |
+| `GameAnalysis` | `{evals:Vec<MoveEval>, job:Option<JobState>, evaluated:u32, total:u32}` |
+| `EloChanges` | `{white:EloDelta, black:EloDelta}` |
+| `EloDelta` | `{before:i32, after:i32}` |
+| `ImportPlan` | `{file:FileRef, content_hash:String, choices:Vec<ImportChoice>}` |
+| `ImportChoice` | `{conflict:ImportConflictId, resolution:ImportResolution}` |
+| `ImportConflictId` | `Player{player_id:PlayerId} | Game{game_id:GameId}` |
+| `ImportResolution` | `Replace | KeepBoth{new_name:Option<String>}` |
+| `CreateFreshStoreResult` | `{directory:String, moved_entries:Vec<String>}` |
+
+`GameTag` JSON is `{"name":"…","value":"…"}`; both string members are required and non-null. `GameDetails.tags` is always present as an array, including when there are no optional headers. Its ordering follows the canonical PGN writer: Seven Tag Roster entries in `Event, Site, Date, Round, White, Black, Result` order, followed by remaining written header tag names in bytewise ascending UTF-8 order. `ECO` and `Opening` are excluded from `tags` and use the separate fields above. The generated TypeScript shape is `export interface GameTag { name: string; value: string }` and `GameTag[]`; there are no nullable tag members or optional `tags` field. `GameTag` is app-owned and contains no Store key. `EvalFlag` and `JobState` reuse the existing stored evaluation flag and job-state vocabularies. `FileRef` remains `Path(PathBuf) | Bytes(Vec<u8>)`; Path is honored only for in-process CLI sessions and remote/Tauri sessions use Bytes. `EcoResolutions` and `EcoMismatch` retain the D-59 shapes already specified in DD-APP-15. `ImportPlan` remains stateless: apply rereads the referenced file, checks `content_hash`, recomputes conflicts, and rejects stale plans under the already specified application behavior. `CreateFreshStoreResult` reports the recovery directory and moved entries; it does not change recovery behavior.
+
+#### 11.11.4 Reply payloads
+
+There is one same-named `Reply` variant for each Command and Query. Commands whose result is not specified below return unit/empty acknowledgement. Query projections are app-owned DTOs, not persistence rows.
+
+| Reply | Body |
+|---|---|
+| `ListUnfinishedGames` | `{games:Vec<GameListItem>}` |
+| `ListPlayers` | `{players:Vec<PlayerListItem>}` |
+| `GetPreferences` | `{preferences:Preferences}` |
+| `GetPlayerStats` | `{stats:PlayerStats}` |
+| `GetRatingHistory` | `{strict:Vec<RatingPoint>, training:Vec<RatingPoint>}` |
+| `ListGames` | `{games:Vec<GameSummary>}` |
+| `GetGame` | `{game:GameDetails}` |
+| `GetGameAnalysis` | `{analysis:GameAnalysis}` |
+| `ExportPgn`, `ExportData` | direct `ExportedFile` body `{name:String, media_type:String, content:ExportedFileContent}`; `ExportedFileContent = Bytes{base64:String} | Saved{path:String}` |
+| `LegalMoves` | `{moves:Vec<LegalMove>}` |
+| `ParseMove` | existing fixed success/error alternatives in DD-APP-03 |
+| `Analyze` | unit/empty acknowledgement; progress and stored result use existing event/query paths |
+| `DeleteVariation` | `{deleted:bool}` |
+| `CreateFreshStore` | `CreateFreshStoreResult {directory:String, moved_entries:Vec<String>}` |
+
+All other command replies are unit/empty acknowledgements. No internal Store return data is exposed. `GameAnalysis` preserves `evals`, optional `JobState`, and evaluated/total counts. `ExportedFile` remains exactly `{name,media_type,content}` and its `Bytes{base64}` / `Saved{path}` alternatives are unchanged. `RestoreBackup` remains `{confirmed:bool}` and chooses the latest verified local automatic backup; `ExportData` remains all-data export.
+
+#### 11.11.5 Event payloads
+
+| Event | Body |
+|---|---|
+| `GameSnapshot` | `GameSnapshot` as specified in §11.11.3 |
+| `MoveApplied` | `{ply:u32, san:String, uci:String, fen:String, clocks:ClockSync, allowed_actions:Vec<ActionKind>}` |
+| `EngineThinking` | `{side:Side}` |
+| `ClockSync` | existing `ClockSync` value |
+| `TakebackApplied` | `{to_ply:u32}` |
+| `DrawOffered`, `DrawDeclined` | `{by:Side}` |
+| `PauseChanged` | `{paused:bool}` |
+| `GameEnded` | `{result:GameResult, reason:EndReason, elo_changes:Option<EloChanges>, offer_analysis:bool}`; Elo changes may be null while finalization is pending |
+| `GameVoided` | `{game_id:GameId, reason:VoidReason, reset_player_id:Option<PlayerId>}` |
+| `RatingsUpdated` | `{game_id:GameId}` |
+| `GameSuspended` | `{}` |
+| `StoreBacklog` | `{pending_batches:u32}`; direct projection of backlog batch count |
+| `AnalysisProgress` | `{game_id:GameId, progress:AnalysisProgressKind}` where `AnalysisProgressKind = Stored{evaluated:u32,total:u32} | Live{depth:u32,multipv:u8,score:AnalysisScore,pv:Vec<String>}` and `AnalysisScore = Cp{i32} | Mate{i32}`; PV entries are UCI strings |
+| `EngineUnavailable` | `{cause}` using the existing fixed values `spawn_failed`, `crashed`, `handshake_timeout`, `search_deadline`, `illegal_move` |
+| `EngineRecovered` | `{}` |
+| `LeaseLost` | `{game_id:GameId}` |
+| `ServerStopping` | `{}` |
+
+Existing event-stream placement and sequencing in IFP-APP-02 remain unchanged. `StoreBacklog` exposes pending batches, not journal records. `AnalysisProgress` distinguishes stored completed plies from live engine depth and uses safe wire integers; scores remain normalized by the existing gateway. `GameEnded.elo_changes` contains before/after values per side; a pending rating finalization is signaled later by `RatingsUpdated`. No engine diagnostics or additional causes are exposed.
+
+#### 11.11.6 Exact protocol root additions
+
+The protocol row of IFP-APP-06 is the closed list of named root exports for the approved protocol surface. It includes the snapshot, request/reply, import, analysis, export, and helper types named in this section. The directly referenced domain/store value types are listed in the adjoining domain row. No glob exports are added; `Hello` and `MalformedFrameReason` remain transport-internal. Existing domain value exports remain. This exact list implements the approved B32 Section 6.1 and B33 Section D recommendations; it does not authorize exporting unrelated helpers.
+
+#### 11.11.7 Decision trace and boundary
+
+| Source decision | Recorded resolution |
+|---|---|
+| CR-213 / B32 | Snapshot nested DTOs; SAN-list `DeleteVariation` and bool reply; request and reply schemas; minimum event bodies; helper exports; all-data `ExportData`; latest-verified-backup `RestoreBackup`; unchanged `Bytes`/`Saved` file result |
+| CR-214 / B33 | `SetMoveDelay.delay_ms`; stateless `ImportPlan` and conflict/resolution tags; optional `ExportPgn.output`; `CreateFreshStoreResult`; `DuplicatePolicy` tags; query filters and projections; analysis purpose/progress; event payload resolutions; exact root exports |
+| CR-215 / B34 | Brian approved option A on `chess-a0r.3.215.2`: app-owned `GameTag{name,value}`, required non-null `GameDetails.tags:Vec<GameTag>`, canonical PGN header ordering, separate `ECO`/`Opening` fields, non-null strings, and root export of `GameTag`. No Store row type or runtime behavior is introduced. Independent review and local B34 baseline remain required. |
+
+#### 11.11.8 Amendment review state
+
+The schema decisions have human approval as recorded above. This SDD amendment has not yet received independent architecture review, has not been implemented, and has not been built or tested. Review and implementation evidence must be recorded separately; no document approval is claimed.
 
 ## 12 Risks, assumptions, not analyzed
 
@@ -1945,6 +2116,12 @@ No approval of this document is claimed. The approval of the decisions is cited 
 
 | Version | Date | Change |
 |---|---|---|
+| CR-215 B34 GameDetails tags | 2026-12-07 | Records Brian Prascher's approved option A (`chess-a0r.3.215.2`) in §11.11.3 and IFP-APP-06: app-owned `GameTag{name,value}`, required `Vec<GameTag>`, canonical header order, and separate `ECO`/`Opening`. No Store row leakage or runtime/source change. Independent review and local B34 baseline remain pending. |
+| CR-214 B33 protocol schema defaults | 2026-12-07 | Adds §11.11.1–.8 for Brian Prascher's accepted B33 defaults (`chess-a0r.3.214.1`) and the B32/B33 normative protocol catalog. Resolves request/reply/event projections, query filters, helper exports, and exact tagged forms across CLI/server/desktop. No runtime, persistence, or architecture behavior change. SDD text awaits independent review; no source changes. |
+| CR-213 B32 protocol surface | 2026-12-07 | §11.11 records Brian Prascher's approved B32 schema package (`chess-a0r.3.213.1`): snapshot and variation shapes, remaining request/reply/event fields, and exact consumer-used protocol exports. B32-fixed ExportData scope, RestoreBackup source, and Bytes/Saved behavior are preserved. No runtime, persistence, or architecture behavior change. SDD text awaits independent review; no source changes. |
+| CR-207 Core public type closure | 2026-12-07 | Local B26; Brian Prascher approved option 1 on `.3.207.1`. Names and exports `StoreProblem` and `BlockReason`, specifies opaque `CorrelationId` with stable decimal `Display`, and replaces the externally unusable `Seams` surface with the feature-gated opaque `test_support::TestCoreBuilder`/`TestCore` contract. Records bounded calibration signature inventory; OQ-APP-011 remains independent and open. No source, dependency or runtime behavior change. |
+| CR-206 FrontEndKind curated export | 2026-12-07 | Local B25; Brian Prascher approved option 1 on `.3.206.2`. Adds the existing `FrontEndKind` type to the exact IFP-APP-06 root export row, matching IFP-APP-01. The `CoreConfig.front_end` field and `Cli`, `Server`, `Desktop` variants are unchanged. No runtime behavior, dependency, or protocol change. |
+| CR-205 named Core error cause types | 2026-12-07 | Local B24; Brian Prascher approved option 1. Names `StoreUnavailableCause` and `BackupFailureCause` in §11.10.1 with their already specified variants and adds both to IFP-APP-06. No cause variant, mapping behavior, dependency, or protocol change. Final G2 gate `.204.17` remains pending. |
 | CR-59 factory-supplied shutdown handle | 2026-12-05 | §11.10.3 records Brian Prascher’s G2 option A (`chess-a0r.3.187`) for `Core::open` through the test-support factory. Existing shutdown order, failure reporting and deadline policy apply. Independent review pending. Verification Not Run. |
 | CR-59 public `Core` API | 2026-12-05 | G2, Brian Prascher, relayed (`chess-a0r.3.172` to `.175`). Adds §11.10: startup definitions, close-and-reopen after a recovery that cannot finish starting, atomic first-launch roster, build order. UT-APP-52, UT-APP-53, CT-APP-39 (planned, Not Run). Not reviewed, not built. |
 | CR-59 review additions | 2026-12-05 | Adds §11.10.1 (FIND-CR59-02 to -07), the `CoreClosed` error (Q-CR59-1 option B, G2, Brian Prascher, `chess-a0r.3.174`) and UT-APP-54 (planned, Not Run); records the `.172` and `.175` confirmations; §6 pointer (FIND-CR59-08 to -10). Not re-reviewed, not built. |

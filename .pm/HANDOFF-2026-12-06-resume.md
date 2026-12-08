@@ -1,0 +1,9 @@
+# Phase 3 resume handoff · 2026-12-06
+
+Resume from [the prior handoff](HANDOFF-2026-12-06.md). Goal remains to finish Phase 3.
+
+- **Tracker/worktree:** `main` at `ac10bb6`, ahead of `origin/main` by 2. Phase 3 (`chess-a0r.3`, baseline B21) is 136/189 children closed. Worktree remains modified; preserve all existing changes. Do not commit, push, or sync Dolt without separate authority.
+- **App Core evidence:** Current uncommitted changes in `crates/chess-app/src/{core.rs,session.rs,core/tests.rs}` address shutdown findings .3.177/.178/.180. `cargo test --offline -p chess-app --lib` fails because unit tests import `chess_engine::FakeEngine`, gated behind `test-support`. The supported command, `cargo test --offline -p chess-app --lib --features test-support`, passes **111/111**. Independent scoped review is recorded at [REV-app-core-shutdown-2026-12-06](../docs/engineering/reviews/REV-app-core-shutdown-2026-12-06.md) and commented on `.3.12.6`; verdict is conditional and does not close the parent task. Next: obtain/record the required G1 desk disposition, verify remaining `.3.12.6` acceptance criteria, then proceed to `.3.182/.183` as dependencies allow.
+- **Other streams from prior handoff:** CR-53 and database Stage 1 design alignment/review remain open; `.3.154.2` tracks database requirement corrections; CR-60 `.3.188.5` inline notes/review remains open. See `HANDOFF-2026-12-06.md` for artifact links and scope.
+- **Tracker caution:** Several in-progress assignments have expired leases. Do not reclaim or change their status without confirming ownership. No other live agents were present at resume. One open human gate is `chess-n3k` (G-5 Step 3 exit; blocks Phase 5 `.5.2`).
+- **Limits:** Cargo was run serially. No task was closed, and no Git or remote Dolt operation was performed.

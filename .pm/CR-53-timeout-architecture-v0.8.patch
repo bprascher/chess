@@ -1,0 +1,271 @@
+diff --git a/.pm/CR-53-timeout-architecture.md b/.pm/CR-53-timeout-architecture.md
+--- a/.pm/CR-53-timeout-architecture.md
++++ b/.pm/CR-53-timeout-architecture.md
+@@ -1,7 +1,7 @@
+ # CR-53 timeout architecture: analysis-mark save with bounded retry, reply from the engine
+ 
+-**Artifact:** CR53-SA-ARCH-01 **v0.7** (history in section 12; v0.2 verbatim in Appendix A, replaced v0.4 text in Appendix B) · **Date:** 2026-12-04 · **Owner:** system-architect · **Stance:** Architect · **Beads:** `chess-a0r.3.108.13`, `.108.14`, `.108.15` (RC-01 to RC-08); `.118`, `.141`, `.146` stay open · **Finding addressed:** `chess-19w.7` (stays open)
+-**Status:** Draft. v0.5 corrected v0.4 for the re-check of 2026-12-03 (`.pm/REVIEW-2026-12-03-CR53-CR56-REV01.md` section 1, PASS WITH CONDITIONS). v0.6 records timeout answers 1 to 5, and v0.7 records two subsequent behaviour decisions from `chess-a0r.3.108`. Independent review of the draft is pending. Gate state: section 7. Recorded decisions: section 0. The existing CR-53 G2 permits branch construction and measurement. Merge and disposition of the availability findings are pending.
+-**Skills:** architecture-governance (loaded for v0.4; not reloaded for v0.5). Others not loaded; those parts are `Not skill-guided`. No Mermaid.
++**Artifact:** CR53-SA-ARCH-01 **v0.8 proposal** (history in section 12; v0.2 verbatim in Appendix A, replaced v0.4 text in Appendix B) · **Date:** 2026-12-06 · **Owner:** system-architect · **Stance:** Architect · **Beads:** `chess-a0r.3.108.13`, `.108.14`, `.108.15` (RC-01 to RC-08); `.118`, `.141`, `.146` stay open · **Finding addressed:** `chess-19w.7` (stays open)
++**Status:** Draft. v0.5 corrected v0.4 for the re-check of 2026-12-03 (`.pm/REVIEW-2026-12-03-CR53-CR56-REV01.md` section 1, PASS WITH CONDITIONS). v0.6 records timeout answers 1 to 5, and v0.7 records two subsequent behaviour decisions from `chess-a0r.3.108`. v0.8 proposes the residual mailbox, shutdown and attempt boundaries and updates the verification cases. See §13.2 for the requirements handoff. Independent review of these corrections is pending. Gate state: section 7. Recorded decisions: section 0. The existing CR-53 G2 permits branch construction and measurement. Merge and disposition of the availability findings are pending.
++**Skills:** architecture-governance and interface-contracts for the v0.8 proposal. No Mermaid.
+ **Evidence:** source read at `d2a1def` plus working tree. sha256 prefixes: `error.rs` `9630728d`, `store/d3.rs` (read, not hashed), `session.rs` `d608727a`, `gateway.rs` `2e15829d`, `driver.rs` `e6a39f03`, `config.rs` `9c40f2e9`, `arbiter.rs` `babeb981`, `pool.rs` `0b1eac7b`, `plan.rs` `9e97062b`, `repo/apply.rs` `52d8ce30`, `repo/game.rs` `43b6af27`, `store.rs` `90507cc3`, `thread.rs` `726d77ac`, `open.rs` `8dd9a83f` (uncommitted change elsewhere in the file; the cited lines are unchanged). Tags: `[OBS]` read, `[INF]` inferred, `[UNV]` unverified. **Nothing was built, run or measured. No time in this document is a measurement.** **2026-12-04:** other work is changing `chess-app` (`session.rs` now `3c44a4cd`, `gateway.rs` `a28c2369`, new `analysis` module; uncommitted). I read the diff only far enough to see that it adds `ContextError::Transient`, an engine-factory `version` call, a stored-context helper and the module; no change to the grant arm or session shutdown appeared in it `[OBS diff, first part]`. Line numbers cited below have moved.
+ 
+@@ -26,5 +26,5 @@
+ | Screen timeout (`.108`, later decision 2) | "A. Yes (Recommended)" | At 25 s without a first result, the front-end says analysis did not answer and ignores any late result for that request. The existing stop action and warning that the game may be marked still apply | Gate passage, exact wording and wire formats, handling a late non-result reply |
+ 
+-The 2026-12-04 replies are decisions on behaviour and direction. None is worded as a G2 or G3 pass.
++The 2026-12-04 replies are decisions on behaviour and direction. None is worded as a G2 or G3 pass. The DEC-5 wire treatment remains open.
+ 
+ ## 1. Result of the two confirmations
+@@ -83,13 +83,14 @@
+ //   Ok(Marked(newly))   committed, or already marked
+ //   Ok(Busy)            the read or the save reported StoreError::Busy: nothing written
+-//   Ok(NotAttempted)    no Store write was started: too little time left, or shutdown, or caller gone
++//   Ok(NotAttempted)    no Store write was started: too little time left, shutdown, or caller gone
++// A delivered request can be rejected as stale without starting a save attempt.
+ //   Err(Stale | Denied | GrantUnconfirmed | Session(Store(e)))
+ 
+ // caller side, outside the actor (SessionHandle::mark_analysis_used)
+-// `cancel` is set once, with a reason: Stopped (request) or Shutdown (core). Checked first.
++// Request stop/staleness and Core/registry shutdown are separate signals.
+ no_further()  = if busy_seen { StoreBusy } else { GrantUnconfirmed }        // the end rule
+ cancelled(delivered_unanswered) = match reason:
+     Stopped  => Stopped                                                     // R35
+-    Shutdown => if delivered_unanswered { GrantUnconfirmed } else { Closed }
++    Shutdown => if delivered_unanswered { GrantUnconfirmed } else { private closing outcome }
+ 
+ deadline = now + D_grant; busy_seen = false
+@@ -100,12 +101,14 @@
+         on deadline: return no_further()
+     if deadline - now < A_min + R_reply: return no_further()
+-    send MarkAnalysisUsed{action, epoch, deadline, permit, reply}           // 2 s mailbox limit
+-        on cancel: return cancelled(false)
+-        on deadline: return no_further()                                    // not delivered
+-        on mailbox limit: return MailboxFull;  closed: return Closed
+-    wait for reply, cancel, deadline    // order when several are ready: cancel, reply, deadline
+-        on cancel: return cancelled(true)
+-        on deadline, or reply channel closed: return GrantUnconfirmed
+-    if cancel set: return cancelled(false)
++    reserve mailbox capacity within existing send bound and D_grant
++        on cancellation before acceptance: return cancelled(false)
++        on D_grant before acceptance: return no_further()
++        on mailbox limit: return MailboxFull; closed mailbox: return Closed
++    recheck cancellation and time at mailbox transfer (C-5); transfer the message and grant permit
++    wait for grant reply, cancellation or deadline; arbitrate once
++        on shutdown before reply accepted by caller: return cancelled(true)
++        on request stop/stale before outcome chosen: return Stopped
++        on D_grant with attempt unanswered, or reply channel lost: return GrantUnconfirmed
++        on accepted reply: continue with its result
+     match reply:
+         Ok(Marked(n))     => return success
+@@ -118,10 +121,11 @@
+ // actor, one message = one attempt
+ if shutdown set or reply.is_closed():  write nothing; Ok(NotAttempted)
+-if message epoch != current epoch:     Err(Stale)
++if request stopped or epoch stale:     write nothing; Err(Stale)
+ Policy check                           => Err(Denied)
+ get_game: Busy => Ok(Busy); other error e => Err(Store(e)); already marked => Marked(false)
+-if shutdown set or reply.is_closed():  write nothing; Ok(NotAttempted)
+ wait = min(A_wait, (deadline - now) saturating_sub R_reply)
+ if wait < A_min:                       write nothing; Ok(NotAttempted)
++at save start, recheck shutdown, request state, and epoch (C-5)
++    if cancelled or stale:             do not submit Store write
+ match set_analysis_used_within(id, wait).await:                             // always awaited
+     Ok          => Marked(true)
+@@ -129,12 +133,14 @@
+     Internal    => log at error; Err(GrantUnconfirmed)                      // RC-04
+     other e     => Err(Store(e))
+-// before replying Marked(_): handle the messages already queued (count taken when the save
+-// returned); if the epoch then differs from the message epoch, reply Err(Stale)     (OI-9)
++// OI-9 / C-4 is a separate TBR proposal for a move queued before a successful save returns.
++// The gateway still checks current cancellation and epoch before starting a search.
+ drop permit
+ ```
+ 
++**Mailbox acceptance and reply boundary (RC-01).** Acceptance is the transfer into the session mailbox. Waiting for capacity or holding a reservation transfers nothing. Before transfer the sender can stop without delivering a message. If the operation budget expires before transfer after a real busy answer, the end rule can return `StoreBusy`. Once transferred, it is outstanding until the caller accepts an attempt result. At the cut-off, an accepted message without an accepted result is `AnalysisGrantUnconfirmed`, even after a prior busy answer. An explicit `NotAttempted` accepted before the cut-off restores the ordinary end rule. An independent mailbox timeout while the operation still has time remains `MailboxFull` (O5). This leaves the proposed A3 rule for a reply ready exactly at the operation deadline.
++
+ | Point | Rule | Reason |
+ |---|---|---|
+-| **End rule (RC-01)** | `StoreBusy` only if at least one attempt of **this operation** got a real busy answer and every delivered attempt was answered busy or not attempted. When no further attempt is possible and none was busy: `AnalysisGrantUnconfirmed`. `NotAttempted` never counts as busy | "Database busy" is said only when a busy database was met. Covers the late first attempt (actor side) and the case where no attempt fits before `D_grant` ends (caller side) |
++| **End rule (RC-01)** | `StoreBusy` only if at least one attempt of **this operation** got a real busy answer and every accepted attempt was answered busy or not attempted. With any accepted attempt still unanswered, use O1 or O8. When no further attempt is possible and none was busy: `AnalysisGrantUnconfirmed`. `NotAttempted` never counts as busy | "Database busy" is said only when a busy database was met. Covers the late first attempt (actor side) and the case where no attempt fits before `D_grant` ends (caller side) |
+ | **Lost writer reply (RC-04)** | Every `StoreError::Internal` returned by the **save call** is `AnalysisGrantUnconfirmed`. `Internal` from the preceding read, and every other error from either call, keeps its code | A lost writer reply and other faults are the same value `[OBS thread.rs StoreThread::run; error.rs map_sqlite]`. The App knows which call returned it, so the rule is testable without a Store change. Some faults that wrote nothing are then reported as unconfirmed, which claims nothing false. The error is logged |
+ | One outstanding grant message per game | The gate lives on `SessionHandle` and is shared by its clones. The permit travels in the message and is dropped with it: after the attempt, when a send fails, or when the actor exits | Without it, concurrent analysis requests stack attempts and a move could wait several of them. With it, a move waits at most one attempt of that game |
+@@ -151,6 +157,6 @@
+ | # | Situation | Result to caller | Latch | Retry |
+ |---|---|---|---|---|
+-| O1 | Core shutdown seen, a delivered attempt unanswered (decided, 2026-12-04; the attempt may still succeed) | `AnalysisGrantUnconfirmed` | unknown | none |
+-| O2 | Core shutdown seen, nothing of this request unanswered (before delivery, in a gap, or after an answer) | `Closed` (design choice; not in the recorded words); no further attempt (R34, decided) | this request may already have written | none |
++| O1 | Core shutdown wins arbitration while an accepted attempt still has no accepted reply (R38; boundary proposed in C-5) | `AnalysisGrantUnconfirmed` | unknown | none |
++| O2 | Core shutdown wins with nothing of this request unanswered (before delivery or in a gap after a known reply) | End the still-active request with a private closing outcome and no further attempt (R34). Caller-visible code, including the earlier `Closed` proposal, is TBR | this request may already have written | none |
+ | O3 | Request stopped, superseded or made stale (section 6.4) | Stopped before a result (R35); no further attempt (R33), no search (R32) | a write already started may still commit | user |
+ | O4 | Save committed, or already marked | Success; then `Allowed` audit and search | true | |
+@@ -158,7 +164,7 @@
+ | O6 | `Denied` | `Denied` | not written by this attempt | none |
+ | O7 | A typed Store error answered by the attempt, **other than `Internal` from the save call** | Returned as is (B12 section 3); "not acknowledged" | commit state not claimed | none |
+-| O8 | Delivered attempt: reply channel closed, `D_grant` passes unanswered, or the save call returns `StoreError::Internal` | `AnalysisGrantUnconfirmed` | unknown | user |
++| O8 | Accepted mailbox delivery: reply channel closed, `D_grant` passes with no accepted reply (even after busy), or the save call returns `StoreError::Internal` | `AnalysisGrantUnconfirmed` | unknown | user |
+ | O9 | Attempt answered busy and another still fits | Next attempt | not written by that attempt | automatic |
+-| O10 | No further attempt possible (retry count, no room for `A_min` + `R_reply`, `D_grant` while waiting for the permit or to send, or attempt not made) and **at least one busy answer** | `StoreBusy`, "database busy"; manual retry | not written by this request; another request may have marked it | user |
++| O10 | No further attempt possible (retry count, no room for `A_min` + `R_reply`, `D_grant` before mailbox acceptance, or an accepted `NotAttempted`) and **at least one busy answer**, with every accepted message answered busy or not attempted | `StoreBusy`, "database busy"; manual retry | not written by this request; another request may have marked it | user |
+ | O11 | The same, with **no busy answer** | `AnalysisGrantUnconfirmed` | not written by this request; state for the game not claimed | user |
+ 
+@@ -176,5 +182,6 @@
+ | All busy | `StoreBusy` (existing) | "Analysis did not start: the database is busy. Try again." |
+ | `MailboxFull` | `Internal{id}`, as App SDD §4.12/DD-APP-02 map a full mailbox today `[OBS SDD-chess-app.md:930, 987]` | "Analysis did not start: the game is not responding. Wait, then try again." (command-specific text; code unchanged) |
+-| `Closed`: actor gone before delivery, or shutdown with nothing unanswered (O2, O5) | `NotFound{entity: game}` (existing, same source; code unchanged) | "Analysis did not start: this game is not open for analysis now." Not worded as "game not found"; no claim that nothing was saved by earlier requests |
++| `Closed`: actor gone before delivery (O5) | `NotFound{entity: game}` (existing, same source; code unchanged) | Proposed text: "Analysis did not start: this game is not open for analysis now." |
++| Shutdown with nothing of this request unanswered (O2) | Protocol mapping TBR at DEC-5. Branch evidence may assert only private termination | No message or code selected here. A failed send to one actor and Core shutdown have different causes |
+ | `Denied` | `Denied{reason}` (existing) | existing |
+ | Other Store errors | existing store codes | Must not say "nothing was changed" for this command |
+@@ -245,5 +252,5 @@
+ | Several interactive requests ahead | the sum. **No bound exists** |
+ 
+-The requirements draft (from v0.5, sha256 `af15d9b8`) carries these figures, with the reap allowances, in its engine-time table. Neither document holds a proven worst case. This section is the source for per-path values of the engine as built.
++The requirements draft v0.9 carries these figures in its engine-time table, with the reap allowances. Neither document holds a proven worst case. This section is the source for per-path values of the engine as built.
+ 
+ **Excluded from every row:** the gateway's context lookup before the grant (for a live session a read of the actor's published snapshot, otherwise Store reads with their own waits `[OBS session.rs SessionRegistry::context, stored_game_context]`; v0.4 wrongly said it used the actor mailbox); the process spawn call; any wait on a write to an engine that has stopped reading (each up to 5 s more; such a write inside the search loop also delays the kill timer `[OBS driver.rs:787-799]`); scheduling and result checks; front-end work before dispatch; transport; display; machine sleep.
+@@ -296,5 +303,5 @@
+ | A valid progress line | Success, carrying that line | Progress events, then one end: completed (with the final result), failed (with cause), stopped, or superseded |
+ | Final result with no earlier progress | Success, carrying the final result, marked complete | Nothing more |
+-| Engine failure (any path of 6.1) | `EngineUnavailable{cause}` | Nothing more. Latch stays set. Audit marks engine failure |
++| Engine failure (any path of 6.1) | `EngineUnavailable{cause}` | Nothing more. Use the pre-save or acknowledged-grant case of section 5. The latter leaves its mark set. Audit marks engine failure |
+ | Stopped or superseded (`StopAnalysis`, newer request); made stale (move, takeback, game end, last watching screen closing) | One non-success reply, "stopped before a result"; the Training text says the game may be marked. R35 as passed covers stop or supersession. Later decision 1 covers the named stale triggers after the mark is saved and before its first result | Nothing more. If the first result was already sent, the design proposes "superseded" for a newer request and "stopped" otherwise. Naming the end indication for staleness remains TBR |
+ | Core shutdown | During the grant: O1 or O2 (decided for the unanswered attempt). After the grant: "stopped before a result" or end "stopped" (design, TBR; not in R35's words) | Nothing more |
+@@ -323,8 +330,8 @@
+ | **R33** | If the user stops, asks again or moves, **or** on takeback, game end or the last screen watching closing, while the app is retrying, there is **no further attempt** and no search; a save under way may still mark the game | Brian, decision 5 and 2026-12-04 answer 2 | Carry in force for all six triggers | Yes for the input, move and game end; takeback and subscriber sources do not exist yet |
+ | **R34** | Once the app is closing, **no new attempt** | Brian, 2026-12-04 answer 1 | Carry in force | **Yes, wired** (8.2) |
+-| **R38** | An attempt unanswered at closing is reported **unconfirmed**; it may still succeed | Brian, 2026-12-04 answer 1 (O1) | Carry in force | Yes |
++| **R38** | An accepted attempt unanswered at closing is reported **unconfirmed**; it may still succeed | Brian, 2026-12-04 answer 1 (O1). C-5 proposes the acknowledgement boundary | Carry the behaviour with its authority. O2 wire mapping remains TBR | Yes, A13 |
+ | **R35** | One "stopped before a result" reply | Original G2 (decision 4). Further triggers during retries by answer 2 and after the save but before the first result by later decision 1 | Carry the behaviour with its respective authority. Formats TBR | Private `Stopped` result only during the grant; no wire |
+ 
+-Not covered by any recorded words: suspend, void or reset of the game as separate causes. A void or reset that ends the live game is read as "game end" `[INF]`.
++**Trigger scope (RC-07).** The recorded six R33 triggers and four post-save R35 triggers stand. An ordinary finalizing action that ends the game counts as game end. A suspend leaves the game resumable and is not inferred to be game end. A reset or void that ends the live game may fit the user's word "end" but remains TBR until the owner confirms that interpretation. A shutdown-driven suspension follows R34/R38. A suspension due to the last watcher leaving follows the approved last-watcher trigger. For standalone suspend and reset/void, keep the existing checks for an eligible game and valid searched position. Do not use them to assert a new user-visible R35 reply.
+ 
+ #### 6.4.2 Mechanism (design; TBR in controlled edits)
+@@ -332,10 +339,10 @@
+ | ID | Rule |
+ |---|---|
+-| C-1 Cancel input | Each grant operation takes one cancel input, set once with a reason. **Stopped:** raised by `StopAnalysis` (including the front-end's stop at screen expiry), a newer request for the game or the last screen watching closing (owner: `AnalysisService`), or by an epoch change (C-3). **Shutdown:** raised by core shutdown. If shutdown is set it is the reason reported |
++| C-1 Cancel inputs | **Stopped** is per request: `StopAnalysis` (including screen expiry), a newer request for the game, last watcher closing (owner: `AnalysisService`), or a decided stale trigger (C-3). **Shutdown** is shared for all requests on a closing Core or registry (C-5, B-2). Keep separate reasons. Do not replace a result already chosen. A public precedence rule if both inputs race before a result is chosen remains TBR |
+ | C-2 Epoch with position (RC-07) | The actor publishes the game and its **epoch** as **one** value on the existing snapshot watch channel. The request takes **one** borrow and derives context, position and epoch from it. Today `context()` and `live_game()` borrow separately `[OBS session.rs]`; planning must not combine two borrows. Without a live session there is no mark to save |
+-| C-3 How the actor stops another task (RC-07) | It holds no handle to any request. A move, a takeback or the game leaving `InProgress` increments the epoch in the published value **before** the actor replies to that command. The request's task watches the channel and treats a changed epoch as Stopped, during the grant and for the life of the search. The actor also refuses a grant message with an old epoch (`Stale`, reported as O3) |
+-| C-4 Move queued behind a successful save (**new, OI-9**) | A move sent while the save is running is still unapplied when the save returns. Without a rule the caller could see success and start a search first. So the actor handles the messages already queued at that moment, then compares the epoch, then replies. The wait counts against `D_grant`; if it runs out the result is O8 |
+-| C-5 Shutdown in the actor | The actor starts no save once it has seen the shutdown signal (section 3). A save already past that check runs to its end |
+-| C-6 After the grant | A set cancel input or a changed epoch starts no search |
++| C-3 How the actor stops another task (RC-07) | It holds no handle to any request. Publish the updated epoch with the changed position or ended game **before** replying to a move, takeback or game-ending command. The request task watches the value during the grant and search. A grant message accepted before invalidation can still be dequeued afterward. Check its epoch and cancellation before save start and reject it without submitting a Store write. A published state change for a standalone suspend or reset/void invalidates an ineligible context. That safety check does not assign an R35 reply outside the decided triggers |
++| C-4 Move queued behind a successful save (**TBR, OI-9**) | A move already in the mailbox when the save returns may have changed no state yet. The epoch check alone cannot order it against a search. The earlier queue-drain sketch is one proposal. Before choosing it, show how already-queued messages are bounded and ordered, what happens if a contained command stalls, and whether the extra wait changes the grant outcome (O8). A21 is exploratory. Baseline adoption of this ordering requires a disposition |
++| C-5 Closing boundary (proposal) | Close grant admission via B-2. Order the closing signal against mailbox transfer, final save authorization and caller reply acceptance. If closing wins before transfer, send nothing. If an accepted delivery is still unanswered when closing wins, choose O1 even when a reply is waiting but not yet accepted. If the caller accepted the reply first, preserve that result and start no further attempt. If closing wins before final save authorization, do not submit the write. If save start wins, await the write to completion. A check separated from save authorization or reply acceptance by an unguarded race cannot establish this ordering. Keep any ordering guard out of the asynchronous Store wait. Implementation choice stays TBR |
++| C-6 After the grant | A set cancel input or a changed epoch starts no search. Accepting a reply before shutdown does not authorize a new search after the closing signal. Keep completion single-shot |
+ 
+ Not built on this tree: the actor has no takeback message `[OBS session.rs enum Message]` and there is no subscriber tracking; both rules apply when they are added.
+@@ -375,5 +382,5 @@
+ | `chess-app` change | Retry loop, permit, message fields (action, epoch, deadline, permit), private attempt result, `GrantUnconfirmed`, `Stale`/`Stopped`, error mapping, cancel input, shutdown signal, epoch in the published snapshot, queued-message handling before a success reply; later, the analysis task and gateway streaming form (6.3) |
+ | Gate: covered | Contract items 12 to 15 with the retry design, the new Store method, the live limit to the first result, original R35 and R36 behaviour, and the branch build. Recorded behaviour decisions include all R33 triggers, R34, R38, the after-save stale reply, screen-expiry behaviour, U-5 and the availability choices. Their authority is listed in section 0. The permit, shortened last attempt, `R_reply` and `A_min` are design readings of the approved words `[INF]` (re-review §5) |
+-| Pending gate or decision | Formats and wire shapes (6.3, 6.4, G2 at `.14`, DEC-5), the mechanism of 6.3 and 6.4.2, designs for D, E, "moves never wait" and C, the proposed CLI exit class (possibly G3, DEC-6), any stall or PLY-7 breach, release acceptance of the shared-writer limit, and merge. The v0.5 corrections (end rule, `Internal` rule, OI-9, RC-06 message) still need independent review. Section 6.5 records the separate .163 gate |
++| Pending gate or decision | O2 mapping, standalone suspend and reset/void trigger scope, overlap between stop and shutdown, OI-9, and formats and wire shapes (6.3, 6.4, G2 at `.14`, DEC-5), the mechanism of 6.3 and 6.4.2, designs for D, E, "moves never wait" and C, the proposed CLI exit class (possibly G3, DEC-6), any stall or PLY-7 breach, release acceptance of the shared-writer limit, and merge. The v0.5 corrections (end rule, `Internal` rule, OI-9, RC-06 message) still need independent review. Section 6.5 records the separate .163 gate |
+ | Controlled edits may carry (RC-03) | **Record:** section 0 decisions with their own authority, section 2 values as estimates, sections 3 and 4 end rule and outcomes subject to `.108.9`, R32 to R35 (all R33 triggers), R36, R38, the after-save stale reply, and the screen-expiry behaviour. Keep NFR-8 as recorded. **TBR:** formats, wording and wire shapes of 6.3/6.4 and section 5, the 6.3 and 6.4.2 mechanisms, exact timer and delivery ordering, handling late non-result replies, naming the stale end after a first result, and the `Closed` result of O2. The separate `.163` engine design and any D, E, B or C design are outside this action. The 6.1 timings describe the current engine and are not target figures. Use the updated Beads acceptance for `.108.8` |
+ | Controlled text, not edited here | architecture §4.8 (GUI timeout exception for live and what-if; live limit to first result; grant values), §5.1 (analysis reply and stream), §5.5 (new code; five retries for this save replacing "retry once"; `Analyze` excluded); App SDD §4.12, §6 (incl. line 1265), mailbox rows (lines 930, 987), events list, DD-APP-11 step 4, DD-APP-12, and **SEQ-APP-04** (records `Allowed` before an asynchronous `set analysis_used`; must show a completed save, its failure branches, then `Allowed` and search); Store SDD 3.7.2 and 3.12 (new method); UI SDD error handling, 10 s client timeout and screen limit; CLI SDD exit-class table; SE requirements and RVTM; amendment and Decision Log entry for the CR-47 trace in 7.1 |
+@@ -411,6 +418,6 @@
+ | A10 | `chess-store`: new method against a held lock, then success, then error | Gives up near `lock_wait`; busy timeout 5 s again after the success and error returns. A panic is not covered by `with_busy`; the writer then reopens its connection, using its one restart `[OBS thread.rs:136-148]` (RR-16) |
+ | A11 | Protocol and front-ends present | Section 6.1 paths against the screen limit; for live the limit ends at the first result; a failure after it is shown. **Not possible on this branch** |
+-| A12 | Cancel input raised (Stopped), a move, and a game-ending command, in a gap and during an attempt | No further attempt, no search, result Stopped; a started write recorded. Stop, newer-request and last-screen **sources** and takeback: Not Run until built |
+-| A13 | `SessionRegistry` shutdown with two or more games mid-grant: attempt in flight, in a gap, waiting for the permit; a new request afterwards | O1 or O2 as applicable; no attempt sent and no save started once the signal has been seen; every loop ends; total time recorded against the 5 s server stop (RR-12) |
++| A12 | Cancel input raised (Stopped), move and ordinary game end, in a retry gap, during a save and after a delivery is queued but before save authorization | No later Store save starts and no search for the cancelled request. Private Stopped result and at most one completion. If a delivery was already accepted, drain it as refused. Record a save that started earlier and its actual latch outcome. Stop, newer-request and last-screen **sources** and takeback: Not Run until built. Standalone suspend and reset/void are outside this oracle |
++| A13 | B-2 shutdown with two or more games mid-grant. Stage separately: permit or mailbox capacity held before acceptance, accepting a delivery just before closing, accepted delivery paused before save start, a started save, busy gap, an acknowledgement ready but held before caller acceptance, and a reply accepted just before closing. Send a fresh request after closing. Use barriers for both orders rather than sleeps | Closing first prevents later mailbox transfer and Store save authorization. For an accepted delivery still unanswered when closing wins, exactly one O1 with observed latch, no rollback assumption and no search. If acknowledgement was accepted first, retain it, prevent later retries and do not start a search after closing. When nothing is unanswered an active request terminates privately. Record no second completion and total shutdown time. No O2 wire or 5 s branch pass oracle (RR-12) |
+ | A14 | Engine paths P1 to P5 with the real engine; restart and silent paths with a scripted spawner | Times recorded per path; restart-once and no restart in `prepare` confirmed |
+ | A15 | Gateway streaming form, engine held: progress first, final result first, failure before and after progress, stop before progress | Exactly one reply. When the first reply lacks the final result and starts a live stream, exactly one end follows. When the sole reply contains the final result or reports failure or stop before a first result, no stream end follows (section 6.3) |
+@@ -418,7 +425,7 @@
+ | A17 | Deadline reached while waiting for the permit, with and without an earlier busy attempt | Results as section 3 |
+ | A18 | Two games: cancel a **queued** interactive request while another runs | The running search is not stopped |
+-| A19 | (RC-01) (a) first attempt reaches the actor with less than `A_min` + `R_reply` left; (b) the same after one busy answer; (c) permit or send wait leaves no room, nothing busy seen, before and at `D_grant`; (d) the same after a busy answer | (a), (c) `AnalysisGrantUnconfirmed`; (b), (d) `StoreBusy`. (a), (b): zero Store writes |
++| A19 | (RC-01) (a) first attempt reaches the actor with less than `A_min` + `R_reply` left; (b) same after one busy answer; (c) permit or pending send leaves no room and none was busy, before mailbox acceptance; (d) same after a busy answer; (e) after a busy answer, accept the next delivery before `D_grant` and hold its reply past it or lose the reply | (a), (c), (e) `AnalysisGrantUnconfirmed`; (b), (d) `StoreBusy`. (a), (b): zero Store writes for the declined attempt. (d): no accepted later delivery. (e): prove mailbox acceptance and no accepted reply. In all cases zero searches, no automatic retry past the cut-off, at most one completion |
+ | A20 | (RC-04) Save call returns `Internal` (injected, and lost writer reply), on the first attempt and after a busy one; save returns `Unavailable`; the preceding read returns `Internal` | First cases `AnalysisGrantUnconfirmed`, no retry, zero searches; the last two keep their code. Injected cases need seam S1 |
+-| A21 | (OI-9) Hold the save; send a move; release to success | The move is applied before the grant reply; result Stopped; zero searches. Needs S1 |
++| A21 | (OI-9, TBR) Hold the save; queue a move that has not yet changed the epoch; release to success | Exploratory probe. Record move application, grant reply and search start order. The C-4 option would expect move before grant reply and no search. This is not a mandatory pass case pending disposition. Needs S1 |
+ | A22 | (RC-06) The engine factory fails; separately, the engine fails after an acknowledged grant | First: the mark call is never made, latch false, pre-save message class. Second: latch true, after-grant message class |
+ | A23 | (RC-07) Cancel input raised during a grant | The gateway call returns; exactly one `Denied` audit entry; no `Allowed` |
+@@ -434,5 +441,5 @@
+ The requirements draft (`.pm/CR-53-timeout-requirements.md`) holds protocol **CR53-MP-01** (M1 to M13, tolerance `J`). This document holds the design cases. A24 and A25 verify the follow-up behaviour after the relevant App, protocol and front-end work. They are outside the grant measurement build in section 8.2.
+ 
+-| MP-01 item | SA position (given on v0.5; v0.6 reports them entered, not re-read line by line) |
++| MP-01 item | SA position against SE v0.9 (proposed deltas in §13.2) |
+ |---|---|
+ | M1, M2, M4, M5, M8 to M10, `J`, exit rule | Agree |
+@@ -440,6 +447,6 @@
+ | M6 | **Accepted** (both rules with `B`, `W`, and `k` x `A_wait`), **with trial isolation:** each trial starts with an empty apply backlog and no parked game; one measured move per trial; then release the lock and require `sync_backlog` to succeed and `parked_games` to be empty `[OBS chess-store store/d3.rs]` before the next trial. A trial that fails that check is reported, and the next starts from a fresh store. The analysis worker's writes are **not covered** (the worker is in separate uncommitted work): each can wait up to 5 s ahead of a move (FND-4WB-11, noted on `.146`) `[INF]` |
+ | M7 | Agree for the engine as built. Re-run on any engine-start design that is built (6.5) |
+-| M11 | **Accepted.** Stimulus is the wiring of 8.2; add the pass rule: no attempt sent and no save started once the shutdown signal has been seen. Server stop path only when built |
+-| M12 | **Accepted with change:** R32 and R33 are decided. In the build: cancel input, moves and game end (A12, A21). Stop, newer-request, takeback and last-screen sources: Not Run until built |
++| M11 | Keep B-2 and extend stimulus and oracle to A13's ordered acceptance and acknowledgement barriers. Assert the R34/R38 behaviour and private termination, with neither an O2 wire-code assertion nor a 5 s branch pass limit. Server stop path only when built |
++| M12 | R32/R33: measure branch sources and staged queued delivery as A12. Count Store save starts separately from accepted or refused mailbox deliveries. Stop, newer-request, takeback and last-screen sources: Not Run until built. A21 stays exploratory |
+ | M13 | **Accepted with additions:** A19 and A20 |
+ 
+@@ -459,11 +466,11 @@
+ |---|---|---|
+ | B-1 | Retry loop, permit, attempt result | Section 3, outside the actor, with adjustable durations |
+-| B-2 | **Core shutdown wired to the cancel input** | `chess-app` has no `Core` type yet `[OBS lib.rs]`; the core shutdown path today is `SessionRegistry::shutdown`, which visits sessions one by one `[OBS session.rs]`. The registry owns one shutdown signal (`tokio::sync::watch`, no new dependency), shared with every `SessionHandle` and session actor, including those created later. `SessionRegistry::shutdown` sets it **first**, before it sends any session a shutdown message. Grant loops watch it as their cancel input (reason Shutdown); the actor checks it before a save (C-5). A future `Core` shutdown must set it before shutting down sessions. "Nothing raises the input" is not acceptable |
++| B-2 | **Shutdown wired to grant cancellation** | The existing .108.10 work-order note already calls for B-2. The registry raises the shared closing signal first on its standalone shutdown path, before visiting sessions. If the branch uses the current crate-private Core, raise the same signal at its initial command-admission close, before waiting for admitted commands to drain `[OBS core.rs:324–343; session.rs:273–291 at ac10bb6]`. A later registry raise is idempotent. A watch may notify waiters. C-5 still needs a defined ordering against transfer, save authorization and reply acceptance, with no guard held across an await. Exercise whichever path is built plus the A13 races |
+ | B-3 | Request cancel input | `mark_analysis_used` takes it; component tests raise it. The sources (`StopAnalysis`, newer request, last screen closing) belong to `AnalysisService` (`.3.13`) and are absent, as is takeback; `.108.11` states this |
+-| B-4 | Epoch | C-2, C-3, C-4, for the position changes and game end the actor handles today |
++| B-4 | Epoch | C-2 and C-3 for the decided position changes and game end the actor handles today. C-4 / OI-9 stays TBR |
+ | B-5 | Error mapping | `Internal` from the save call becomes `GrantUnconfirmed`; logged |
+ | B-6 | Seams | S1, S2, test-only |
+-| B-7 | Cases | A1 to A10, A12 (built part), A13, A16, A17, A19 to A23 (A22: result classes only; no wire message yet). M1 to M6, M11, M13 and the buildable parts of M7, M8, M12. A5, A9b, A20, A21 depend on S1 |
+-| B-8 | Not in this build | Engine start changes (`.163`), section 6.3, wire formats, front-ends and screen expiry, options B, C, D, E (6.6), CLI exit class, `Core` and `AnalysisService`, any merge |
++| B-7 | Cases | A1 to A10, A12 (built part), A13, A16, A17, A19 to A23 (A22: result classes only; no wire message yet). M1 to M6, M11, M13 and the buildable parts of M7, M8, M12. A5, A9b and A20 depend on S1. A21 uses S1 for exploratory evidence if run, with no pass criterion under B-7 |
++| B-8 | Not in this build | Engine start changes (`.163`), section 6.3, wire formats, front-ends and screen expiry, options B, C, D, E (6.6), CLI exit class, public Core facade and `AnalysisService`, any merge |
+ 
+ ## 9. Residuals, open items and decisions
+@@ -476,5 +483,5 @@
+ | OI-3 | **Restated (RR-07).** A move waits up to one attempt of its game: about 1.5 s of lock wait plus read and writer queue, and more with several games (OI-8). **State 2026-12-04:** options chosen (6.6); nothing accepted. **PLY-7 / TBD-30 is exposed:** the 2 s figure is the lease heartbeat period itself `[OBS requirements.md:1333]`, and the tick shares the actor loop `[OBS SDD-chess-app.md DD-APP-10]`. Detection can already take up to one period; an attempt in progress adds about 1.5 s plus read and queue. Worst case about 3.5 s or more, **outside 2 s** `[INF]` (tick not built). During a contended grant the actor is busy about 9 of 10 s, and the tick's own Store call may be busy under the same lock `[UNV]`. A hung Store call still blocks the game. No stall or breach is accepted by any approval. Carry into `chess-a0r.3.118` with the shutdown item of section 8 | SE, SA; acceptance is Brian's (DEC-4) |
+ | OI-8 | All games in a process share one writer thread. While several games have grant attempts queued, any move can wait behind all of them (about `k` x 1.5 s), in an attempt or in a gap `[INF]`. Recorded as `chess-a0r.3.146`. Brian: the G2 stands for the branch build; not accepted for release | SE, SA; Brian before merge; with `chess-a0r.3.118` |
+-| OI-9 | **New in v0.5:** a move queued behind a successful save could be overtaken by the search start. Rule proposed (C-4, A21). Unchecked; costs the grant reply the time of the queued messages, within `D_grant`. For `.108.9`; PM may record a finding | SA; reviewer |
++| OI-9 | **New in v0.5:** a move queued behind a successful save could be overtaken by the search start. Earlier queue-drain rule remains proposed (C-4). A21 is exploratory. Independent review must disposition the ordering and assess the effect of draining on the grant deadline before adopting it | SA; reviewer |
+ | OI-5 | The live screen limit and expiry behaviour are recorded in section 6.2. Its release adequacy stays open until the separately gated `.163` design is built and measured (`.3.141`) | SA; Brian before merge |
+ | OI-6 | SE alignment: v0.5 applied the v0.4 items. The v0.5 design changes are in section 13 | SE |
+@@ -488,5 +495,5 @@
+ |---|---|---|---|
+ | DEC-1 (`.141`, U-1) | The 25 s limit against corrected engine times | **Answered "C":** change how the engine starts. Separate G2 on `.163` items 1 to 7 | Measure before deciding on the limit for release |
+-| DEC-2 (U-3, Q-B3) | Which events stop retrying and what happens before the first result | **Answered:** stop, ask again, move, takeback, game end and last screen closing stop retries. Later decision 1 gives move, takeback, game end and last watching screen closure the same single stopped reply after the mark is saved and before the first result | Naming the end indication for a stale stream that already returned a result |
++| DEC-2 (U-3, Q-B3) | Which events stop retrying and what happens before the first result | **Answered:** stop, ask again, move, takeback, game end and last screen closing stop retries. Later decision 1 gives move, takeback, game end and last watching screen closure the same single stopped reply after the mark is saved and before the first result | Naming the end indication after a result, standalone suspend, and reset/void trigger scope |
+ | DEC-3 (U-6) | What happens when the screen limit expires on live analysis or what-if | **Answered:** at 25 s without a first result, send stop, say analysis did not answer and the game may be marked, and ignore any late result for that request | Wording, formats, timer-order ties and late non-result replies; build with the front-ends |
+ | DEC-4 (U-2, Q-B1) | Shared-writer waits, PLY-7 exposure, a hung save blocking the game | **Branch build:** the G2 stands. **Q-B1 "A":** measure; design D and E with "moves never wait"; C after measurement; not F. No stall accepted | Designs (B19); C; stuck disk; acceptance before merge |
+@@ -495,5 +502,5 @@
+ | DEC-7 (U-7) | Test seams | **Answered "A":** both, test-only | None |
+ | U-5 | 100 ms input feedback during the save | **Answered "A":** NFR-8 unchanged | None |
+-| Q-B2 | Closing: no new attempt; unanswered attempt unconfirmed | **Answered "A"** (R34, R38) | None |
++| Q-B2 | Closing: no new attempt; unanswered attempt unconfirmed | **Answered "A"** (R34, R38) | C-5 ordering mechanism and O2 caller-visible result, including wire code |
+ 
+ If measurement shows fewer than 5 retries fit, or a starting figure must change, that returns to Brian with the numbers (TBR-53-01, -02).
+@@ -550,5 +557,5 @@
+ Not analyzed for v0.6: designs for B, C, D and E (not attempted); the requirements draft's concurrent revision; the changed `chess-app` source beyond the diff noted in the header.
+ 
+-Next: align the requirements revision with the latest behaviour decisions, then check both drafts (`.108.13` to `.108.15`, `.118`; then `.108.9`). Carry 8.2 into the `.108.10` work order. B19 removed the `.3.141` dependency from the controlled edits. `.3.141` remains open and still blocks G-4.
++Next: independently check the proposed v0.8 boundaries and align the requirements via §13.2, then check both drafts (`.108.13` to `.108.15`, `.118`; then `.108.9`). The `.108.10` work order already records B-2. Carry the revised test evidence into the work order once reviewed. B19 removed the `.3.141` dependency from the controlled edits. `.3.141` remains open and still blocks G-4.
+ 
+ ## 12. Change history
+@@ -563,4 +570,5 @@
+ | 0.6 | 2026-12-04 | Timeout answers 1 to 5 applied: closing rule (R34, R38) decided; takeback, game end and last screen closing stop retries; screen expiry sends stop and says the game may be marked; NFR-8 unchanged; availability choices recorded, D and E not designed; cases A12 changed, A24 added; requirement changes 13.1. Not checked |
+ | 0.7 | 2026-12-04 | Records the after-save stale reply and screen-expiry follow-up decisions. A24 now checks the timeout message and late-result handling. A25 covers the four after-save stale triggers. Records the separate `.163` G2 and B19's scope update for the controlled edits. Independent review pending |
++| 0.8 proposal | 2026-12-06 | Clarifies mailbox acceptance after prior busy, separates shutdown from request stop, specifies the acknowledgement race for verification, and carries unresolved trigger and queued-move scope as TBR. Reconciles M6/A9 and current private Core wiring. Pending independent review and SE alignment. |
+ 
+ ## 13. Changes needed in the requirements draft (for the systems engineer)
+@@ -599,4 +607,16 @@
+ | Q-23 | Carry list, M12, V53-15, -16 | Align with sections 7, 8.1 and A12 |
+ 
++### 13.2 Proposed SE deltas against requirements v0.9
++
++| Item | Draft-side follow-up |
++|---|---|
++| R17, R24, R30, R37; V53-01, V53-05, V53-11, V53-14; M3, M13 | Definitions and V53-01 must stage the send at both sides of mailbox acceptance after prior busy (A19 d/e). No acceptance yields `StoreBusy` if no attempt remains. Accepted and unanswered yields `AnalysisGrantUnconfirmed`. Keep threshold `NotAttempted`, typed save `Internal` versus read `Internal`, and independent mailbox limit distinct. M3 remains the threshold check. M13 covers the staged acceptance plus reply loss |
++| R34, R38; V53-16 and M11 | Keep shutdown separate from stop and leave the public O2 mapping TBR. Expand the stimulus to A13's two orders and record signal, delivery, save start, caller acceptance, return and actual latch. Ready on the reply channel versus accepted at the caller are separate observations. Report 5 s as measured comparison on the branch. PV-DB-31 remains separate release verification |
++| R32–R36; V53-15 and V53-17; M12 | Count starts of Store saves separately from stale mailbox deliveries that are refused. Keep the known triggers and blanket safety checks. Mark standalone suspend and reset/void as a trigger-scope decision. End indication naming stays TBR. Keep queued-move ordering V53-17/A21 exploratory pending OI-9 |
++| M6 and A9 (RC-05) | No formula change. The v0.9 protocol already carries `W = 100 ms`, cross-game `k`, and one move per isolated trial with backlog drain or a fresh store. The next protocol review must retain all three |
++| RC-06 / RC-08 | Retain separate user-message classes before the grant and after a committed or already-set mark is acknowledged. Reconcile only the active v0.9 statements saying .163 engine-start G2 was not given. The newer recorded .163 decision covers items 1–7 of the separate design. Keep authority, implementation status, scope and R10 release evidence distinct |
++
++Pending stakeholder decision before promotion of a new user-visible rule: whether standalone suspension or reset/void counts as a stop trigger and which outcome reaches the caller when shutdown has no unanswered attempt. The architecture reviewer should disposition C-5 and OI-9 before controlled adoption. No gate or release acceptance comes from this draft.
++
+ ---
+ 

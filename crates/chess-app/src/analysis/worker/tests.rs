@@ -15,8 +15,9 @@ use chess_domain::{
 };
 use chess_engine::{
     AnalysisPriority, BinarySource, Engine, EngineConfig, EngineError, EnginePersonality,
-    EnginePool, Health, LocatedBinary, ProcessSpawner, PvLine, Score, SearchLimits, SearchPosition,
-    SearchRequest, SearchResult, UciMove,
+    EnginePool, FakeBehavior, FakeCall, FakeEngine, FakeReply, Health, LocatedBinary,
+    ProcessSpawner, PvLine, Score, SearchLimits, SearchPosition, SearchRequest, SearchResult,
+    UciMove,
 };
 use chess_rules::{Fen, Move, Position, Side};
 use chess_store::{
@@ -28,6 +29,7 @@ use tokio::sync::watch;
 
 use super::*;
 use crate::gateway::{AuditDecision, EngineFactory, EngineGateway, EnginePurpose};
+use crate::seams::{AppEngine, EngineShutdownHandle};
 use crate::session::SessionRegistry;
 
 // ---- clocks ----------------------------------------------------------------------------
@@ -339,183 +341,141 @@ impl WorkerStore for ProbeStore {
 
 // ---- the engine ------------------------------------------------------------------------
 
-#[derive(Debug, Clone)]
-enum Reply {
-    Answer,
-    NoInfo,
-    Fail(EngineError),
-    /// Answers only after `release`.
-    Hang,
-}
-
-struct EngineState {
-    /// Number of moves in each searched position.
-    searched: Mutex<Vec<usize>>,
-    priorities: Mutex<Vec<AnalysisPriority>>,
-    replies: Mutex<VecDeque<Reply>>,
-    /// Side-to-move score by number of moves; `Cp(10)` otherwise.
-    scores: Mutex<HashMap<usize, Score>>,
-    version: Mutex<Result<String, EngineError>>,
-    available: Mutex<bool>,
-    dropped: AtomicUsize,
-    release: watch::Sender<bool>,
-}
-
 #[derive(Clone)]
 struct TestEngine(Arc<EngineState>);
 
-struct Dropped<'a> {
-    state: &'a EngineState,
-    answered: bool,
+struct EngineState {
+    fake: FakeEngine,
+    priorities: Mutex<Vec<AnalysisPriority>>,
+    available: Mutex<bool>,
 }
 
-impl Drop for Dropped<'_> {
-    fn drop(&mut self) {
-        if !self.answered {
-            self.state.dropped.fetch_add(1, Ordering::SeqCst);
-        }
-    }
+#[derive(Debug, Clone)]
+enum Reply {
+    NoInfo,
+    Fail(EngineError),
+    Hang,
 }
 
 impl TestEngine {
     fn new() -> Self {
         Self(Arc::new(EngineState {
-            searched: Mutex::default(),
+            fake: FakeEngine::first_legal(),
             priorities: Mutex::default(),
-            replies: Mutex::default(),
-            scores: Mutex::default(),
-            version: Mutex::new(Ok("TestEngine 1".to_owned())),
             available: Mutex::new(true),
-            dropped: AtomicUsize::new(0),
-            release: watch::channel(false).0,
         }))
     }
 
     fn push(&self, reply: Reply) {
-        self.0.replies.lock().unwrap().push_back(reply);
+        let behavior = match reply {
+            Reply::NoInfo => FakeBehavior::Scripted(vec![FakeReply::Result(result_for(
+                &Position::standard(),
+                Score::Cp(0),
+                0,
+            ))]),
+            Reply::Fail(error) => FakeBehavior::Scripted(vec![FakeReply::Error(error)]),
+            Reply::Hang => FakeBehavior::Hang,
+        };
+        self.0.fake.push(behavior);
     }
 
     fn score(&self, plies: usize, score: Score) {
-        self.0.scores.lock().unwrap().insert(plies, score);
+        self.score_for(None, SIX_PLIES, plies, score);
+    }
+
+    fn score_for(&self, start: Option<&str>, line: &str, plies: usize, score: Score) {
+        let mut position = start.map_or_else(Position::standard, |fen| {
+            Position::from_fen(&Fen::parse(fen).expect("valid test FEN"))
+        });
+        for notation in line.split_whitespace().take(plies) {
+            let mv = Move::from_uci(notation).expect("valid test move");
+            position = position.play(mv).expect("legal test move");
+        }
+        self.0
+            .fake
+            .push(FakeBehavior::Scripted(vec![FakeReply::Result(result_for(
+                &position, score, 7,
+            ))]));
     }
 
     fn searched(&self) -> Vec<usize> {
-        self.0.searched.lock().unwrap().clone()
+        self.0
+            .fake
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                FakeCall::Search {
+                    position,
+                    limits,
+                    multipv,
+                    ..
+                } => {
+                    assert_eq!(limits.movetime, SEARCH_TIME);
+                    assert_eq!(multipv, 1);
+                    Some(match *position {
+                        SearchPosition::Fen(_) => 0,
+                        SearchPosition::Moves { moves, .. } => moves.len(),
+                    })
+                }
+                FakeCall::Stop => None,
+            })
+            .collect()
     }
 
-    fn dropped(&self) -> usize {
-        self.0.dropped.load(Ordering::SeqCst)
+    fn is_searching(&self) -> bool {
+        self.0.fake.health() == Health::Searching
     }
 
     fn release(&self) {
-        self.0.release.send_replace(true);
+        self.0.fake.stop();
     }
 }
 
-fn position_of(position: &SearchPosition) -> (Position, usize) {
-    match position {
-        SearchPosition::Fen(fen) => (Position::from_fen(fen), 0),
-        SearchPosition::Moves { start, moves } => {
-            let mut p = start
-                .as_ref()
-                .map_or_else(Position::standard, Position::from_fen);
-            for m in moves {
-                p = p.play(Move::from_uci(m.as_str()).unwrap()).unwrap();
-            }
-            (p, moves.len())
-        }
-    }
-}
-
-impl Engine for TestEngine {
-    async fn search(&self, req: SearchRequest) -> Result<SearchResult, EngineError> {
-        assert_eq!(req.limits.movetime, SEARCH_TIME);
-        assert_eq!(req.multipv, 1);
-        let (position, plies) = position_of(&req.position);
-        let mut legal: Vec<String> = position.legal_moves().iter().map(Move::to_uci).collect();
-        legal.sort();
-        assert!(
-            !legal.is_empty(),
-            "a position without a legal move was searched"
-        );
-        self.0.searched.lock().unwrap().push(plies);
-        let reply = self
-            .0
-            .replies
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or(Reply::Answer);
-        let depth = match reply {
-            Reply::Answer => 7,
-            Reply::NoInfo => 0,
-            Reply::Fail(error) => return Err(error),
-            Reply::Hang => {
-                let mut dropped = Dropped {
-                    state: &self.0,
-                    answered: false,
-                };
-                let mut release = self.0.release.subscribe();
-                let _ = release.wait_for(|r| *r).await;
-                dropped.answered = true;
-                7
-            }
-        };
-        let best = UciMove::parse(&legal[0]).unwrap();
-        let score = self
-            .0
-            .scores
-            .lock()
-            .unwrap()
-            .get(&plies)
-            .copied()
-            .unwrap_or(Score::Cp(10));
-        Ok(SearchResult {
-            best: best.clone(),
-            pv: vec![best.clone()],
+fn result_for(position: &Position, score: Score, depth: u32) -> SearchResult {
+    let best = position
+        .legal_moves()
+        .iter()
+        .next()
+        .expect("test position has a legal move")
+        .to_uci();
+    let best = UciMove::parse(&best).expect("legal move is valid UCI");
+    SearchResult {
+        best: best.clone(),
+        pv: vec![best.clone()],
+        score,
+        depth,
+        lines: vec![PvLine {
+            multipv: 1,
             score,
             depth,
-            lines: vec![PvLine {
-                multipv: 1,
-                score,
-                depth,
-                pv: vec![best],
-            }],
-            stopped_early: false,
-            elapsed: Duration::ZERO,
-        })
-    }
-
-    fn stop(&self) {}
-
-    fn health(&self) -> Health {
-        Health::Ready
+            pv: vec![best],
+        }],
+        stopped_early: false,
+        elapsed: Duration::ZERO,
     }
 }
 
 impl EngineFactory for TestEngine {
-    type Handle = TestEngine;
-
     fn computer_side(
         &self,
         _game_id: GameId,
         _side: Side,
         _personality: EnginePersonality,
-    ) -> Result<Self::Handle, EngineError> {
+    ) -> Result<AppEngine, EngineError> {
         panic!("the worker never uses a computer side")
     }
 
-    fn analysis(&self, priority: AnalysisPriority) -> Result<Self::Handle, EngineError> {
+    fn analysis(&self, priority: AnalysisPriority) -> Result<AppEngine, EngineError> {
         self.0.priorities.lock().unwrap().push(priority);
         if *self.0.available.lock().unwrap() {
-            Ok(self.clone())
+            Ok(AppEngine::Fake(Arc::new(self.0.fake.clone())))
         } else {
             Err(EngineError::BinaryMissing)
         }
     }
 
-    async fn version(&self, _handle: &Self::Handle) -> Result<String, EngineError> {
-        self.0.version.lock().unwrap().clone()
+    fn shutdown_handle(&self) -> EngineShutdownHandle {
+        EngineShutdownHandle::new(async {})
     }
 }
 
@@ -902,7 +862,7 @@ async fn ut_app_07_stores_white_point_of_view_scores_losses_and_flags_per_ply() 
         ]
     );
     for row in &analysis.evals {
-        assert_eq!(row.engine_version, "TestEngine 1");
+        assert_eq!(row.engine_version, "FakeEngine");
         assert_eq!(row.depth, Some(7));
         assert!(row.best_uci.is_some());
     }
@@ -952,7 +912,7 @@ async fn ut_app_44_checkmate_is_stored_without_a_search_for_either_mover() {
                     cp_loss: Some(0),
                     flag: None,
                     depth: None,
-                    engine_version: "TestEngine 1".to_owned(),
+                    engine_version: "FakeEngine".to_owned(),
                 }
             );
         }
@@ -988,7 +948,7 @@ async fn ut_app_45_stalemate_is_stored_without_a_search_for_either_mover() {
                 .f
                 .add(100, GameStatus::Completed, Some(start), line)
                 .await;
-            rig.engine.score(0, before);
+            rig.engine.score_for(Some(start), line, 0, before);
             let worker = rig.start().await;
             let analysis = rig.f.until_job(game, JobState::Done).await;
             stop(worker).await;
@@ -1005,7 +965,7 @@ async fn ut_app_45_stalemate_is_stored_without_a_search_for_either_mover() {
                     cp_loss,
                     flag,
                     depth: None,
-                    engine_version: "TestEngine 1".to_owned(),
+                    engine_version: "FakeEngine".to_owned(),
                 }],
                 "{before:?} {line}"
             );
@@ -1396,7 +1356,10 @@ async fn ut_app_43_stop_during_a_ply_cancels_without_a_row_and_the_job_is_reclai
     rig.searching(1).await;
     let calls = rig.probe.calls().len();
     assert_eq!(stop(first).await, CLEAN);
-    assert_eq!(rig.engine.dropped(), 1, "the engine request is dropped");
+    assert!(
+        !rig.engine.is_searching(),
+        "the cancelled fake search is no longer active"
+    );
     assert_eq!(rig.probe.writes_after(calls), [], "no write after stop");
     let left = rig.f.analysis(game).await;
     assert!(left.evals.is_empty());
@@ -1567,7 +1530,7 @@ async fn ut_app_43_stop_drops_the_engine_request_while_a_heartbeat_is_in_flight(
     let calls = rig.probe.calls().len();
     let stopping = tokio::spawn(stop(worker));
     until("the engine request to be dropped", || {
-        rig.engine.dropped() == 1
+        !rig.engine.is_searching()
     })
     .await;
     settle().await;
@@ -1683,7 +1646,7 @@ async fn ut_app_47_and_50_after_not_owner_nothing_is_written_and_a_later_claim_f
     );
     let calls = rig.probe.calls().len();
     rig.step().await;
-    until("the request to be dropped", || rig.engine.dropped() == 1).await;
+    until("the request to be dropped", || !rig.engine.is_searching()).await;
     // The reply would be ready now: it must not be stored.
     rig.engine.release();
     rig.quiet().await;

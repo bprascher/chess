@@ -11,11 +11,14 @@ use chess_domain::{
 };
 use chess_engine::{AnalysisPriority, EngineError, EnginePersonality, FakeBehavior, FakeEngine};
 use chess_rules::{Move, Side};
-use chess_store::{DataDir, GameAnalysis, GameRecord, MoveEvalRow, MoveRow, NewPlayer};
+use chess_store::{
+    DataDir, GameAnalysis, GameRecord, MoveEvalRow, MoveRow, NewPlayer, StoreOptions,
+};
 use tempfile::TempDir;
 
 use crate::analysis::worker::TokioClock;
 use crate::protocol::{FrontEndSession, Query, QueryFailure, Reply};
+use crate::seams::{AppEngine, EngineShutdownHandle};
 use crate::setup::{GameSetupService, StartOutcome};
 
 const WALL: i64 = 1_700_000_000_000;
@@ -39,6 +42,7 @@ struct Probe {
     engine_missing: AtomicBool,
     engine_requests: AtomicUsize,
     pool_shutdowns: AtomicUsize,
+    break_pool_shutdown: AtomicBool,
     /// At pool shutdown: (worker store references left, Store still held).
     at_pool_shutdown: SyncMutex<Option<(usize, bool)>>,
     worker_store: SyncMutex<Weak<GatedStore>>,
@@ -47,6 +51,8 @@ struct Probe {
     ready_gate: watch::Sender<bool>,
     claim_gate: watch::Sender<bool>,
     break_readiness: AtomicBool,
+    break_session_time: AtomicBool,
+    readiness_waiters: AtomicUsize,
     wall: Arc<AtomicI64>,
     /// One reference per live clock closure: the probe's own, plus those of Stores and options.
     store_token: Arc<()>,
@@ -59,12 +65,15 @@ impl Probe {
             engine_missing: AtomicBool::new(false),
             engine_requests: AtomicUsize::new(0),
             pool_shutdowns: AtomicUsize::new(0),
+            break_pool_shutdown: AtomicBool::new(false),
             at_pool_shutdown: SyncMutex::new(None),
             worker_store: SyncMutex::new(Weak::new()),
             claims: AtomicUsize::new(0),
             ready_gate: watch::Sender::new(true),
             claim_gate: watch::Sender::new(true),
             break_readiness: AtomicBool::new(false),
+            break_session_time: AtomicBool::new(false),
+            readiness_waiters: AtomicUsize::new(0),
             wall: Arc::new(AtomicI64::new(WALL)),
             store_token: Arc::new(()),
         })
@@ -79,40 +88,53 @@ impl Probe {
     }
 }
 
+impl TimeSource for Probe {
+    fn mono(&self) -> MonoMs {
+        assert!(
+            !self.break_session_time.load(Ordering::SeqCst),
+            "injected session failure while taking the shutdown stamp"
+        );
+        TestTime.mono()
+    }
+
+    fn wall(&self) -> WallMs {
+        TestTime.wall()
+    }
+}
+
 #[derive(Clone)]
 struct TestEngines(Arc<Probe>);
 
 impl EngineFactory for TestEngines {
-    type Handle = FakeEngine;
-
     fn computer_side(
         &self,
         _game: GameId,
         _side: Side,
         _personality: EnginePersonality,
-    ) -> Result<FakeEngine, EngineError> {
-        Ok(self.0.engine.clone())
+    ) -> Result<AppEngine, EngineError> {
+        Ok(AppEngine::Fake(Arc::new(self.0.engine.clone())))
     }
 
-    fn analysis(&self, _priority: AnalysisPriority) -> Result<FakeEngine, EngineError> {
+    fn analysis(&self, _priority: AnalysisPriority) -> Result<AppEngine, EngineError> {
         self.0.engine_requests.fetch_add(1, Ordering::SeqCst);
         if self.0.engine_missing.load(Ordering::SeqCst) {
             Err(EngineError::BinaryMissing)
         } else {
-            Ok(self.0.engine.clone())
+            Ok(AppEngine::Fake(Arc::new(self.0.engine.clone())))
         }
     }
 
-    async fn version(&self, _handle: &FakeEngine) -> Result<String, EngineError> {
-        Ok("FakeEngine".to_owned())
-    }
-}
-
-impl CoreEngine for TestEngines {
-    async fn shutdown_pool(&self) {
-        let workers = self.0.worker_store.lock().unwrap().strong_count();
-        *self.0.at_pool_shutdown.lock().unwrap() = Some((workers, self.0.store_held()));
-        self.0.pool_shutdowns.fetch_add(1, Ordering::SeqCst);
+    fn shutdown_handle(&self) -> EngineShutdownHandle {
+        let probe = Arc::clone(&self.0);
+        EngineShutdownHandle::new(async move {
+            let workers = probe.worker_store.lock().unwrap().strong_count();
+            *probe.at_pool_shutdown.lock().unwrap() = Some((workers, probe.store_held()));
+            probe.pool_shutdowns.fetch_add(1, Ordering::SeqCst);
+            assert!(
+                !probe.break_pool_shutdown.load(Ordering::SeqCst),
+                "injected pool shutdown failure"
+            );
+        })
     }
 }
 
@@ -135,6 +157,7 @@ impl WorkerStore for GatedStore {
     }
 
     async fn enqueue_unevaluated_games(&self) -> Result<u32, StoreError> {
+        self.probe.readiness_waiters.fetch_add(1, Ordering::SeqCst);
         open_gate(&self.probe.ready_gate).await;
         self.store.enqueue_unevaluated_games().await
     }
@@ -204,10 +227,10 @@ impl Host for TestHost {
     }
 
     fn time(&self) -> Arc<dyn TimeSource> {
-        Arc::new(TestTime)
+        self.probe.clone()
     }
 
-    fn roster_seed(&self) -> RosterSeed {
+    fn roster_seed(&self) -> Result<RosterSeed, LifecycleError> {
         if let Some(arrived) = &self.roster_meet {
             arrived.fetch_add(1, Ordering::SeqCst);
             let started = std::time::Instant::now();
@@ -216,11 +239,11 @@ impl Host for TestHost {
                 std::thread::yield_now();
             }
         }
-        RosterSeed::new(self.seed)
+        Ok(RosterSeed::new(self.seed))
     }
 
-    fn engine(&self) -> TestEngines {
-        TestEngines(Arc::clone(&self.probe))
+    fn engine(&self) -> Result<TestEngines, LifecycleError> {
+        Ok(TestEngines(Arc::clone(&self.probe)))
     }
 
     fn worker_store(&self, store: Store) -> Arc<GatedStore> {
@@ -397,6 +420,7 @@ async fn ct_app_35_a_worker_that_cannot_become_ready_gives_no_core_and_releases_
     let result = Lifecycle::open(host(&directory, &probe)).await;
     assert!(matches!(result, Err(LifecycleError::Worker(_))));
     drop(result);
+    assert_eq!(probe.pool_shutdowns.load(Ordering::SeqCst), 1);
     assert!(!probe.store_held(), "the Store is released");
     let store = plain_store(&directory, &probe).await;
     assert!(store.list_live_processes().await.unwrap().len() <= 1);
@@ -480,12 +504,24 @@ async fn another_build_version_gives_no_core() {
         ))
     ));
     core.shutdown(SOON).await;
+    drop(core);
+    let cli_log = std::fs::read_to_string(directory.path().join("data/logs/chess-cli.log"))
+        .expect("successful startup is recorded in its process-kind log");
+    assert!(cli_log.contains("event=startup_started process=cli"));
+    assert!(cli_log.contains("event=startup_ready process=cli"));
+    let log = std::fs::read_to_string(directory.path().join("data/logs/chess-server.log"))
+        .expect("failed startup is recorded in its process-kind log");
+    assert!(log.contains("event=startup_started process=server"));
+    assert!(log.contains("event=startup_failed"));
+    assert!(log.contains("code=other_version_running"));
+    assert!(!log.contains("other-build"));
 }
 
 #[tokio::test]
 async fn a_missing_store_gives_recovery_mode_and_create_fresh_reaches_ready() {
     let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
     open(&directory, &probe).await.shutdown(SOON).await;
+    probe.readiness_waiters.store(0, Ordering::SeqCst);
     std::fs::remove_file(DataDir::new(directory.path().join("data")).db_path()).unwrap();
     probe.claims.store(0, Ordering::SeqCst);
 
@@ -526,6 +562,237 @@ async fn a_missing_store_gives_recovery_mode_and_create_fresh_reaches_ready() {
     ));
     core.shutdown(SOON).await;
     assert!(!probe.store_held());
+}
+
+#[tokio::test]
+async fn failed_fresh_store_start_closes_core_logs_report_and_reopen_finishes_roster() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    open(&directory, &probe).await.shutdown(SOON).await;
+    let data = DataDir::new(directory.path().join("data"));
+    std::fs::remove_file(data.db_path()).unwrap();
+
+    let core = open(&directory, &probe).await;
+    assert_eq!(
+        core.phase(),
+        Phase::NeedsRecovery(RecoveryProblem::StoreMissing)
+    );
+    let fault = chess_store::fault::FaultPlan::new()
+        .errno("roster.before_commit", 5)
+        .once()
+        .install(data.root())
+        .unwrap();
+
+    let error = core.create_fresh_store().await.expect_err("roster fault");
+    assert!(matches!(
+        map_lifecycle_error(error, CorrelationId::new(7)),
+        OpenError::StoreUnavailable { .. }
+    ));
+    assert_eq!(fault.fired("roster.before_commit"), 1);
+    assert_eq!(core.phase(), Phase::Closed);
+    assert_eq!(
+        core.admit(CommandClass::Ordinary).await.err(),
+        Some(Refused::Closed)
+    );
+    for class in [
+        CommandClass::CreateFreshStore,
+        CommandClass::RestoreBackup,
+        CommandClass::PreviewDataImport,
+        CommandClass::ApplyDataImport,
+    ] {
+        assert_eq!(core.admit(class).await.err(), Some(Refused::Closed));
+    }
+    assert_eq!(core.admit_sessions().await.err(), Some(Refused::Closed));
+    let log_path = data.root().join("logs/chess-cli.log");
+    drop(fault);
+    drop(core);
+
+    let log = std::fs::read_to_string(log_path).expect("recovery log retained with set-aside");
+    assert!(log.contains("event=recovery_succeeded operation=create_fresh_store"));
+    let set_aside_count = log
+        .split("set_aside_entries=")
+        .nth(1)
+        .and_then(|tail| tail.split_whitespace().next())
+        .and_then(|value| value.parse::<u64>().ok())
+        .expect("safe set-aside summary retained in diagnostic event");
+    assert!(set_aside_count > 0);
+    assert!(!log.contains(&directory.path().display().to_string()));
+
+    let reopened = open(&directory, &probe).await;
+    assert_eq!(reopened.phase(), Phase::Ready);
+    let store = plain_store(&directory, &probe).await;
+    assert_eq!(
+        store.roster_indexes().await.unwrap(),
+        (0..25).collect::<Vec<_>>()
+    );
+    drop(store);
+    reopened.shutdown(SOON).await;
+}
+
+#[tokio::test]
+async fn failed_restore_start_closes_core_logs_report_and_reopen_finishes_roster() {
+    let directory = TempDir::new().unwrap();
+    let source_data = DataDir::new(directory.path().join("empty-store"));
+    let source =
+        Store::open(StoreOptions::new(source_data.clone()).with_process("cli", "backup-source"))
+            .await
+            .expect("open empty backup source")
+            .store;
+    source.deregister_process().await.unwrap();
+    drop(source);
+    let backup = directory.path().join("empty-backup.db");
+    std::fs::copy(source_data.db_path(), &backup).unwrap();
+
+    let (probe_dir, probe) = (TempDir::new().unwrap(), Probe::new());
+    open(&probe_dir, &probe).await.shutdown(SOON).await;
+    let data = DataDir::new(probe_dir.path().join("data"));
+    std::fs::remove_file(data.db_path()).unwrap();
+    let core = open(&probe_dir, &probe).await;
+    assert_eq!(
+        core.phase(),
+        Phase::NeedsRecovery(RecoveryProblem::StoreMissing)
+    );
+    let fault = chess_store::fault::FaultPlan::new()
+        .errno("roster.before_commit", 5)
+        .once()
+        .install(data.root())
+        .unwrap();
+
+    let error = core
+        .restore_backup(true, backup)
+        .await
+        .expect_err("roster fault after restore");
+    assert!(matches!(
+        map_lifecycle_error(error, CorrelationId::new(8)),
+        OpenError::StoreUnavailable { .. }
+    ));
+    assert_eq!(fault.fired("roster.before_commit"), 1);
+    assert_eq!(core.phase(), Phase::Closed);
+    assert_eq!(
+        core.admit(CommandClass::Ordinary).await.err(),
+        Some(Refused::Closed)
+    );
+    for class in [
+        CommandClass::CreateFreshStore,
+        CommandClass::RestoreBackup,
+        CommandClass::PreviewDataImport,
+        CommandClass::ApplyDataImport,
+    ] {
+        assert_eq!(core.admit(class).await.err(), Some(Refused::Closed));
+    }
+    assert_eq!(core.admit_sessions().await.err(), Some(Refused::Closed));
+    let log_path = data.root().join("logs/chess-cli.log");
+    drop(fault);
+    drop(core);
+
+    let log = std::fs::read_to_string(log_path).expect("recovery success log");
+    assert!(log.contains("event=recovery_succeeded operation=restore_backup"));
+    for summary_field in [
+        "set_aside_entries=",
+        "games_created=",
+        "games_replayed=",
+        "games_finalised=",
+        "games_skipped=",
+        "moves_recovered=",
+        "unrestored_journals=",
+    ] {
+        assert!(log.contains(summary_field));
+    }
+    assert!(!log.contains(&probe_dir.path().display().to_string()));
+
+    let reopened = open(&probe_dir, &probe).await;
+    assert_eq!(reopened.phase(), Phase::Ready);
+    let store = plain_store(&probe_dir, &probe).await;
+    assert_eq!(
+        store.roster_indexes().await.unwrap(),
+        (0..25).collect::<Vec<_>>()
+    );
+    drop(store);
+    reopened.shutdown(SOON).await;
+}
+
+#[tokio::test]
+async fn admission_rechecks_phase_after_waiting_for_the_read_lock() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    let core = open(&directory, &probe).await;
+    let write = Arc::clone(&core.admission).write_owned().await;
+    let mut admission = Box::pin(core.admit(CommandClass::Ordinary));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(30), &mut admission)
+            .await
+            .is_err()
+    );
+
+    core.phase.send_replace(Phase::ShuttingDown);
+    drop(write);
+    assert!(matches!(admission.await, Err(Refused::Closing)));
+    core.phase.send_replace(Phase::Closed);
+}
+
+#[tokio::test]
+async fn recovery_completion_does_not_publish_ready_after_shutdown_begins() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    open(&directory, &probe).await.shutdown(SOON).await;
+    probe.readiness_waiters.store(0, Ordering::SeqCst);
+    std::fs::remove_file(DataDir::new(directory.path().join("data")).db_path()).unwrap();
+    let core = Arc::new(open(&directory, &probe).await);
+    probe.ready_gate.send_replace(false);
+    let recovery = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.create_fresh_store().await.map(drop) }
+    });
+    until("recovery waiting for worker readiness", || {
+        probe.readiness_waiters.load(Ordering::SeqCst) > 0
+    })
+    .await;
+
+    let keeper = core.admit(CommandClass::CreateFreshStore).await.unwrap();
+    let mut phases = core.watch_phase();
+    let shutdown = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.shutdown(SOON).await }
+    });
+    phases
+        .wait_for(|phase| *phase == Phase::ShuttingDown)
+        .await
+        .unwrap();
+    probe.ready_gate.send_replace(true);
+    recovery.await.unwrap().expect("recovery completes");
+    assert_eq!(core.phase(), Phase::ShuttingDown);
+    drop(keeper);
+    shutdown.await.unwrap();
+    assert_eq!(core.phase(), Phase::Closed);
+}
+
+#[tokio::test]
+async fn dropping_recovery_caller_does_not_cancel_recovery_work() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    open(&directory, &probe).await.shutdown(SOON).await;
+    probe.readiness_waiters.store(0, Ordering::SeqCst);
+    std::fs::remove_file(DataDir::new(directory.path().join("data")).db_path()).unwrap();
+    let core = Arc::new(open(&directory, &probe).await);
+    probe.ready_gate.send_replace(false);
+    let recovery = tokio::spawn({
+        let core = Arc::clone(&core);
+        async move { core.create_fresh_store().await.map(drop) }
+    });
+    until("recovery waiting for worker readiness", || {
+        probe.readiness_waiters.load(Ordering::SeqCst) > 0
+    })
+    .await;
+    recovery.abort();
+    assert!(
+        recovery
+            .await
+            .expect_err("caller task was aborted")
+            .is_cancelled()
+    );
+    probe.ready_gate.send_replace(true);
+    let mut phases = core.watch_phase();
+    tokio::time::timeout(SOON, phases.wait_for(|phase| *phase == Phase::Ready))
+        .await
+        .unwrap_or_else(|_| panic!("recovery task did not reach Ready: {:?}", core.phase()))
+        .expect("phase receiver remains open");
+    core.shutdown(SOON).await;
 }
 
 #[tokio::test]
@@ -625,6 +892,7 @@ async fn ut_app_42_shutdown_closes_admission_drains_it_and_releases_in_order() {
 
     let report = stopping.await.unwrap();
     assert!(!report.suspend_failed);
+    assert!(!report.task_failed);
     assert!(!report.worker.expect("a worker ran").ended_unexpectedly);
     assert_eq!(core.phase(), Phase::Closed);
     // At pool shutdown the worker had let go of its Store, and the Store was not yet closed.
@@ -633,8 +901,45 @@ async fn ut_app_42_shutdown_closes_admission_drains_it_and_releases_in_order() {
     let claims = probe.claims();
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(probe.claims(), claims);
-    assert_eq!(core.shutdown(SOON).await, ShutdownReport::default());
+    assert_eq!(core.shutdown(SOON).await, report);
     assert_eq!(probe.pool_shutdowns.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn fnd_clr_05_pool_shutdown_panic_is_reported_to_every_caller() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    probe.break_pool_shutdown.store(true, Ordering::SeqCst);
+    let core = open(&directory, &probe).await;
+
+    let (first, concurrent) = tokio::join!(core.shutdown(SOON), core.shutdown(SOON));
+    assert_eq!(core.phase(), Phase::Closed);
+    assert!(first.task_failed);
+    assert!(!first.suspend_failed);
+    assert!(!first.worker.unwrap().ended_unexpectedly);
+    assert_eq!(first, concurrent);
+    assert_eq!(first, core.shutdown(Duration::ZERO).await);
+    assert_eq!(probe.pool_shutdowns.load(Ordering::SeqCst), 1);
+    assert_eq!(*probe.at_pool_shutdown.lock().unwrap(), Some((0, true)));
+    assert!(!probe.store_held());
+}
+
+#[tokio::test]
+async fn fnd_clr_05_cancelled_heartbeat_join_is_reported() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    let core = open(&directory, &probe).await;
+    {
+        let parts = core.inner.parts.lock().await;
+        let Parts::Running(running) = &*parts else {
+            panic!("core is running");
+        };
+        running.heartbeat.task.abort();
+    }
+
+    let report = core.shutdown(SOON).await;
+    assert!(report.task_failed);
+    assert_eq!(core.phase(), Phase::Closed);
+    assert_eq!(core.shutdown(SOON).await, report);
+    assert!(!probe.store_held());
 }
 
 #[tokio::test]
@@ -656,6 +961,31 @@ async fn shutdown_suspends_a_live_session_durably() {
     };
     let records = format!("{:?}", resumed.recovered.records);
     assert!(records.contains("Shutdown"), "{records}");
+}
+
+#[tokio::test]
+async fn shutdown_reports_a_failed_suspension_and_releases_the_store() {
+    let (directory, probe) = (TempDir::new().unwrap(), Probe::new());
+    let core = open(&directory, &probe).await;
+    let handle = live_game(&core, &directory, &probe).await;
+    probe.break_session_time.store(true, Ordering::SeqCst);
+
+    let report = core.shutdown(SOON).await;
+    assert!(report.suspend_failed);
+    assert!(!report.task_failed);
+    assert_eq!(core.phase(), Phase::Closed);
+    assert_eq!(core.shutdown(SOON).await, report);
+    assert!(handle.snapshot().await.is_err());
+    assert!(!probe.store_held());
+
+    let store = plain_store(&directory, &probe).await;
+    let plan = crate::resume::resume_game(&store, handle.game_id(), &TestTime)
+        .await
+        .expect("resumable after the failed suspension");
+    let crate::resume::ResumePlan::Active(resumed) = plan else {
+        panic!("still in progress")
+    };
+    assert!(!format!("{:?}", resumed.recovered.records).contains("Shutdown"));
 }
 
 #[tokio::test]

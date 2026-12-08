@@ -31,3 +31,22 @@ The checkout's pinned `rusqlite` 0.41.1 source maps `TransactionBehavior::Immedi
 **Limits.** The exercise used the local macOS checkout with Rust and Cargo 1.99.1. The test feature enables the rollback fault path. UT-APP-52 and UT-APP-53, the rest of the App and Store suites, the full fault campaign, Clippy, and a normal build without `test-support` were outside this rerun. The handoff records the known normal-build limitation under `chess-a0r.3.12.11`. The concurrency tests use two handles or Cores in one process, with SQLite writer connections sharing one file. They do not establish behavior for every process schedule or prolonged external write stall. The empty-batch finding comes from source inspection.
 
 Reviewed against CERT-informed best practice (SWE-001 §6), with manual checks of transaction lifetime, error propagation, and parameterized SQL. No standards conformance claim.
+
+## Independent corrective recheck, 2026-12-06
+
+**Scope.** `ac10bb6`, including the regression from `0ce8950` and the correction from `e0aa58a`. Brian Prascher's G2 decision for the atomic roster is recorded in `chess-a0r.3.175`.
+
+**FIND-184-01.** [OBS] The public Store method returns `Ok(false)` for an empty batch before it reads the clock or sends work to the writer. The regression covers an empty store and an existing roster, checks row counts for Players, profiles and rating history, and exercises the call while another connection holds the SQLite write lock. [Store API](../../crates/chess-store/src/store.rs#L260), [regression](../../crates/chess-store/tests/players.rs#L526)
+
+[OBS] The sole production caller supplies 25 computer Players on successful generation. For nonempty input, the repository begins the immediate transaction before checking for computer Players and commits after the whole batch succeeds. The migration and dependency files are identical across the reviewed changes. [Core startup](../../crates/chess-app/src/core.rs#L423), [roster generator](../../crates/chess-domain/src/roster.rs#L526), [Store repository](../../crates/chess-store/src/repo/player.rs#L193)
+
+| Check | Result |
+|---|---|
+| `cargo test --offline --locked -p chess-store --features test-support --test players --test fault_injection` | [RAN] Players 30 passed and fault injection 23 passed. FIND-184-01, both UT-ST-094 cases, and the 100-iteration CT-ST-094 passed. |
+| `cargo test --offline --locked -p chess-app --lib --features test-support core::tests` | [RAN] 18 passed, 90 filtered. CT-APP-39 passed and both Cores reached Ready with a single 25-Player roster. |
+| `rustfmt --check --edition 2024 crates/chess-store/src/store.rs crates/chess-store/tests/players.rs` | [RAN] Passed. |
+| `git diff --check e0aa58a^ e0aa58a -- crates/chess-store/src/store.rs` | [RAN] Passed. |
+
+**Recommendation.** Record FIND-184-01 as fixed and close `chess-a0r.3.184.1` and `chess-a0r.3.184` on their acceptance evidence. The recheck found no remaining roster defect or new design decision.
+
+**Limits.** The tests used separate SQLite connections in one process. The normal App build, full CI, Clippy, and separate-process schedules were outside this recheck. The prior review's CERT-informed scope applies here.

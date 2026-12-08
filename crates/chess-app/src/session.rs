@@ -154,7 +154,12 @@ impl SessionHandle {
 
     async fn shutdown(&self) -> Result<(), SessionError> {
         let (reply, receiver) = oneshot::channel();
-        self.send(Message::Shutdown { reply }).await?;
+        // Shutdown waits for the actor to drain and release its resources (IFP-APP-05).
+        // An ordinary send timeout here would leave a live actor without a shutdown request.
+        self.sender
+            .send(Message::Shutdown { reply })
+            .await
+            .map_err(|_| SessionError::Closed)?;
         receiver.await.map_err(|_| SessionError::Closed)?
     }
 
@@ -1356,7 +1361,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn shutdown_persists_suspend_before_releasing_the_session() {
+    async fn shutdown_waits_for_mailbox_space_and_persists_suspend_before_release() {
         let directory = TempDir::new().expect("temporary data directory");
         let store = Store::open(StoreOptions::new(DataDir::new(directory.path())))
             .await
@@ -1404,8 +1409,21 @@ mod tests {
             .create_session(prepared)
             .expect("spawn session actor");
 
-        registry.shutdown().await.expect("durably suspend actor");
+        let slots = session
+            .sender
+            .reserve_many(super::MAILBOX_CAPACITY)
+            .await
+            .expect("reserve the actor mailbox capacity");
+        let mut stopping = std::pin::pin!(registry.shutdown());
+        let wait = super::MAILBOX_SEND_TIMEOUT + std::time::Duration::from_millis(50);
+        assert!(tokio::time::timeout(wait, &mut stopping).await.is_err());
+        drop(slots);
+        tokio::time::timeout(std::time::Duration::from_secs(3), &mut stopping)
+            .await
+            .expect("shutdown must still reach the actor with a live handle")
+            .expect("durably suspend actor");
 
+        assert!(session.sender.is_closed());
         assert_eq!(session.game_snapshot().state(), GameState::Suspended);
         let (writer, recovered) = store
             .journal()

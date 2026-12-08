@@ -99,3 +99,21 @@ Changes, all inside `chess-app`; no public contract, error variant or dependency
 `cargo fmt -p chess-app -- --check`: clean. Not run: clippy, the normal target, other crates, coverage, other mutations, security scans. These fixes have had no independent review. The G1 desk review is still **PENDING, not requested**.
 
 The remaining findings (CLR-02, 04, 05, 06 and the rest of 07) are filed as beads under `chess-a0r.3`.
+
+## 9. Shutdown failure and full-mailbox fixes, 2026-12-06
+
+**Change disposition.** Continue the private Core slice under DD-APP-01, DD-APP-10, IFP-APP-05 and §11.9 C7. G1 desk review and fresh independent software review are pending. This proposal covers `.3.178`, `.3.177` and the corresponding failing-suspension case from `.3.180`. The public protocol, crate graph, stored format and worker deadline policy remain outside this slice.
+
+- **FIND-CLR-05.** The initial phase transition starts one shutdown. Concurrent and later callers wait on the shared phase and read the same retained report. The supervisor publishes failure and closes the phase if the shutdown task fails. Engine pool shutdown is awaited in an isolated task so its failure can be reported while Core still joins its heartbeat, deregisters and releases the Store. Worker and session joins precede engine shutdown.
+- **FIND-CLR-04.** The internal shutdown request waits for space in the existing FIFO mailbox. Once capacity returns, the same actor handler durably suspends and releases its journal and Store handles. Ordinary commands keep their send timeout. A stuck actor can still hold up orderly shutdown. IFP-APP-05 gives orderly completion precedence over the time estimate, and CR-53 §8 A13 and `.3.159` address the remaining availability behavior.
+- **FIND-CLR-07.** The corresponding test injects a failure while the actor takes its shutdown timestamp. It checks the suspension failure report, release of the actor and Store, and recovery from the prior journal state. The other mutation gaps remain outside this slice.
+
+| Verification | Result |
+|---|---|
+| CLR-05 before the correction, Core tests | 17 passed, 2 failed. An injected engine shutdown panic returned a clean default report. A second successful shutdown call lost the original worker result. |
+| CLR-04 before the correction, mailbox-capacity test | 0 passed, 1 failed. The registry failed to return after mailbox capacity was released while a session handle remained live. |
+| `cargo test --offline --locked -p chess-app --lib --features test-support shutdown` | 9 passed, including the mailbox-capacity case, normal teardown order, engine panic with concurrent callers, and failed suspension. |
+| `cargo test --offline --locked -p chess-app --lib --features test-support` | 111 passed, including heartbeat join failure and the dropped shutdown caller case. |
+| `cargo fmt -p chess-app -- --check` and scoped `git diff --check` | Passed. |
+
+**Remaining work.** The mailbox test covers resumed progress after capacity returns. The 5 s estimate, stalled persistence, CR-53 §8 A13, and the remaining CLR-07 mutations were outside this run. The approved future recovery failure path in `.3.183` needs to account for the lifecycle invariant that a shutdown report is published before `Closed`. The normal App build and workspace CI were outside this recheck.

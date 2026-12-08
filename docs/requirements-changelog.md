@@ -449,7 +449,7 @@ Current entry: [requirements](requirements.md#cli-5-agreed-2026-10-26-q75-headle
 
 Original statement at the reviewed revision:
 
-> When the CLI runs non-interactively from scripting flags (CLI-4), it shall write the finished game as PGN (IF-1) to standard output. It shall exit with status 0 when the game reached a result, and with a non-zero status when the setup was invalid or the game could not be completed.
+> When the CLI runs non-interactively from scripting flags (CLI-4) and the game ending is saved, it shall write the finished game as PGN (IF-1) to standard output. It shall exit with status 0 when the game reached a result and the ending is saved, and with a non-zero status when the setup was invalid or the game could not be completed.
 
 - **Amended 2026-10-28 (CR-5):** a run stopped by SIGINT or SIGTERM leaves an unfinished game (CLI-4) and exits with code 4.
 - **Amended 2026-10-31 (CR-9.13), corrected 2026-11-01 (CR-9.14):** a PGN import that is **non-interactive** (headless, or plain mode where stdin is **not** a terminal) with an ECO mismatch and no `--eco keep-pgn` / `--eco keep-table` option exits 1 (usage or setup error) and lists the mismatches (DAT-3, IF-2). This uses the existing code 1; no new code. Plain mode with stdin a terminal is interactive and asks instead (CR-9.14). The 2026-10-31 wording "plain mode or headless" is superseded by this sentence.
@@ -469,3 +469,405 @@ Current entry: [requirements](requirements.md#open-questions).
 **Amendment 1 (2026-10-27):** no new numbered question. The user is asked to confirm or correct the interpretations recorded in the Decision Log on 2026-10-27 (CR-1 voided-game handling; CR-2 checkmate on the fifty-move-completing move, and 4.5:1 for all text in UI-7).
 
 **Amendment 2 (2026-10-28):** no new numbered question. The user is asked to confirm or correct the interpretations recorded in the Decision Log on 2026-10-28 (CR-4), in particular: PLY-4 (no un-archive; archiving refused while a game is unfinished), RULE-2 (draw-offer rules), CLI-4 (scripted runs are stored and rated unless `--data-dir` is used), and IF-2 (duplicate import offers "skip" and "keep both"). *Confirmed by the user on 2026-10-28 (CR-6.3).*
+
+## Inline amendment history from CR-60 revision 2
+
+The excerpts below preserve the original wording from Git revision `ac10bb6`. Their dates and evidence status describe the records at the time they were written.
+
+### IF-4 Stockfish pin and evidence history
+
+Current entry: [requirements](requirements.md#if-4-agreed-2026-10-26-q75-engine).
+
+- Original wording (2026-10-26): "one pinned Stockfish release (version TBD-26)". **Amended 2026-10-27 (CR-3, user decision "use the latest Stockfish as the baseline"; TBD-26 closed as a version choice):**
+  - Source: GitHub release API, https://github.com/official-stockfish/Stockfish/releases/tag/sf_19 (not a pre-release). Release assets include `stockfish-macos-universal.tar.gz`. The release notes say Stockfish moved to "universal binaries" that detect CPU features at run time. That means CPU-feature dispatch; it does not by itself show that the macOS asset holds both arm64 and x86_64 code.
+  - License: the release notes say "licensed under the GPL license". That matches the project's GPL-3.0-or-later (D-10). The exact GPL version is read from the shipped `COPYING` file (TBC-9).
+  - Not verified (the binary could not be downloaded and run): the architectures in the macOS asset (TBC-7), and the `UCI_Elo` range, including its floor (TBC-8).
+  - **Noted 2026-11-09 (CR-18):** the two "not verified" items and the licence-version item above are now checked on the downloaded release asset (TBC-7, TBC-8 and TBC-9 closed as to fact; evidence in `docs/engineering/stockfish19-fetch-results.md`). The statement of this requirement is unchanged. The check on the bundled binary (the verification line below) is still to be made at packaging.
+  - **Noted 2026-11-09 (CR-21):** the Stockfish 19 tag commit `edb0d9db6731067ec50ce619ff372b463bc4dd5d` is confirmed by Brian Prascher, which supersedes the "not confirmed" of CR-18 item (3) and carried item (c). The statement of this requirement is unchanged. Whether `fetch.sh` checks the commit (CR-18 carried (c): it checks the asset hash only) is the engine task's (chess-a0r.3.3), not decided here.
+
+### PLAT-1 web invocation history
+
+Current entry: [requirements](requirements.md#plat-1-agreed-amended-2026-10-26-q75-three-ways-to-run).
+
+  - Original wording (2026-10-24): "opening a URL (web), opening an executable (desktop), typing the application name (CLI)."
+  - **AGREED 2026-10-26 (Q75):** the review amendment, which added that the web server must be running first (architecture D-8).
+
+
+## Additional historical-only source notes extracted by CR-60
+
+The following original source wording is retained verbatim. It records superseded wording and review history; the live requirements remain the controlling presentation.
+
+### RULE-1 source wording, 2026-10-24
+
+- Original wording (2026-10-24): "Legal-move enforcement incl. castling, en passant, promotion (choice of piece), check/checkmate/stalemate, fifty-move rule, threefold repetition, insufficient material."
+
+### RULE-4 source wording, 2026-10-24
+
+- Original wording (2026-10-24): "Flag on timeout loses unless insufficient material." **AGREED 2026-10-26 (Q75):** review amendment (a), which says whose material counts (aligned with RULE-1 (c)).
+
+### RULE-5 source wording, 2026-10-24
+
+- Original wording (2026-10-24): "Games auto-saved so an unfinished game can be resumed; PGN export for any game; PGN/FEN import." **AGREED 2026-10-26 (Q75):** the compound statement is split. RULE-5 keeps auto-save and resume; PGN export is RULE-6, PGN import is RULE-7, and FEN input is RULE-8. File formats are IF-1–IF-3.
+
+### ENG-3 source wording, 2026-10-24
+
+- Original wording (2026-10-24): "Computer move ≤ configured max think time (default ≤ 3 s at the top category on the baseline Mac); UI never blocks while engine thinks (quantified in NFR-8); user can cancel." **AGREED 2026-10-26 (Q75):** the compound statement is split. ENG-3 keeps the think-time limit; the non-blocking UI is NFR-8; cancel is ENG-5.
+
+### ELO-1 rating representation, 2026-10-24
+
+- ~~**AGREED 2026-10-24:** ratings are stored as real numbers and displayed rounded to the nearest integer.~~ **Superseded 2026-10-30 (CR-7.1, user): ratings are whole integers everywhere; see above.**
+
+
+### DAT-5 NF-4 history (CR-25)
+
+- **Noted 2026-11-11 (CR-25; Brian Prascher accepted the store rework behaviours, relayed, tracker chess-a0r.3.48):** the "missing store" alert above fires when `chess.db` is absent. For v1 an **empty** `chess.db` (zero length) with a valid `store.id`, journal or backups is opened as a first launch and a new schema is built without the alert or the restore offer (store SDD 3.9.1 note 1; review item NF-4); a missing `store.id` of an existing store is not recreated (FIND-007). The statement and the pass criteria are unchanged; this note records that the Q51 alert does not cover a zero-length database file. A rule that tells an interrupted first creation from a lost store (no journal content, no non-empty `backups/`, no `chess.db-*` or `chess.db.bak-*` file) is the reviewer's suggestion and is **not** decided. Verification cases: no case is added; the DAT-5 verification (delete the store, relaunch, alert) still passes as written because it deletes the file.
+
+
+### TBD-36 earlier status and proposal
+
+Earlier status, kept as history: **Open, deferred to chess-a0r.3.16 (Brian, 2026-11-05, chess-a0r.1.53; carried as a condition of the SDD baseline v1.0; no change to the register's other content)** (close-by wording corrected 2026-11-04, CR-13: "step 5" matched no step of architecture section 13, which has steps 1 to 3 for building and releasing; added 2026-10-31, CR-9.6; Q-SE-17). The SE recommendation (desk answers, Q-SE-17) is only a proposal: signal stop exits 4, subcommands reuse codes 0, 1, 2, 3, no new flags. TBD-21 stays closed for headless runs
+
+
+### TBC-7 earlier fact-check wording
+
+Earlier text, kept as history: **Fact check** (opened 2026-10-27, CR-3; same fact as architecture ASM-3). Not verified: the binary could not be downloaded and run. "Universal binaries" in the release notes means run-time CPU-feature dispatch, which does not prove both architectures
+
+
+### TBC-8 earlier fact-check wording
+
+Earlier text, kept as history: **Fact check** (opened 2026-10-27, CR-3; same fact as architecture ASM-3). Read from the `option name UCI_Elo` line of the pinned engine's `uci` reply. No floor value is assumed in the requirements
+
+
+### TBC-9 earlier fact-check wording
+
+Earlier text, kept as history: **Fact check** (opened 2026-10-27, CR-3). The release notes say "GPL"; read the version from the shipped `COPYING` file and confirm it is compatible with GPL-3.0-or-later (D-10)
+
+
+### NFR-2 original design wording
+
+*(Replaces the 2026-10-24 wording "No data loss on crash/kill at any point (atomic writes, WAL)", which named a design.)*
+
+
+### TBD-24 earlier tag proposal
+
+History: architect's proposal: `Mode`, `Rated`, `WhiteClass`, `BlackClass` (architecture §5.7); `EndStatus` (`aborted` or `voided`, only for games that ended without a result) added 2026-10-27 (D-30, CR-1)
+
+
+### UI-7 original non-text criterion
+
+- Original non-text wording (2026-10-26): "Pieces, move and check highlights, and focus indicators shall have at least 3:1 against the adjacent colors."
+
+
+### CLI-1 terminal restoration wording
+
+Original wording (2026-10-24): "on quit, Ctrl-C, panic, or crash".
+
+
+### GUI-2 input method wording
+
+- Original wording (2026-10-24): "(a) mouse point-and-click (and, proposed, drag-and-drop), (b) keyboard …, (c) typing algebraic notation."
+
+
+### PLAT-4 superseded Stopping history (CR-20, 2026-11-09)
+
+Current entry: [PLAT-4](requirements.md#plat-4-agreed-2026-10-26-q55q67q75-local-web-server).
+
+The Stopping bullet is kept as written as history and is read with this bullet; the statement of PLAT-4 is unchanged.
+
+
+### PLAT-4 CR-19 design-history context (CR-19, 2026-11-09)
+
+Current entry: [PLAT-4](requirements.md#plat-4-agreed-2026-10-26-q55q67q75-local-web-server).
+
+This extends a design choice of SDD-chess-cli 1.0.1 (DD-CLI-9) that CR-19 carried as "not decided" (item (a));
+
+
+### PLAT-4 historical revert path (CR-20, 2026-11-09)
+
+Current entry: [PLAT-4](requirements.md#plat-4-agreed-2026-10-26-q55q67q75-local-web-server).
+
+Revert path: remove this bullet and the added verification case; `chess serve` then names only SIGINT and SIGTERM, and the SDD returns to its 1.0.1 wording.
+
+
+### PLY-2 superseded registration wording (Q48, 2026-10-26)
+
+Current entry: [PLY-2](requirements.md#ply-2-agreed-amended-2026-10-26-q48q70-player-registration-and-profile-selection).
+
+This replaces the 2026-10-24 wording "On first use the Game registers a new Player", which covered only the first Player.
+
+
+### PLY-4 superseded rating rules (Q41/Q70, 2026-10-26)
+
+Current entry: [PLY-4](requirements.md#ply-4-agreed-amended-2026-10-26-q41q52q57q72q75q79-computer-players-are-first-class-players).
+
+This replaces the 2026-10-24 rules that a computer Player's Elo is static and that only human Players' Elo changes.
+
+
+### TBR-4 superseded CR-12/CR-14 summary (2026-11-05/06)
+
+Current entry: [TBR/TBC register](requirements.md#tbd--tbr--tbc-register-baseline-v10-2026-10-26-amendment-1-2026-10-27).
+
+History: originally "before the store SDD is baselined" (CR-12 item 5); kept open as a condition of the SDD baseline v1.0 by the 2026-11-05 ruling (CR-14 item 4); accepted by Brian Prascher (G2) 2026-11-06
+
+
+### TBR-4 original status and pre-acceptance state (CR-12, 2026-11-04)
+
+Current entry: [TBR/TBC register](requirements.md#tbd--tbr--tbc-register-baseline-v10-2026-10-26-amendment-1-2026-10-27).
+
+Original status: **Open, TBR** (added 2026-11-04, CR-12). Not a TBD: the question is decided (D-71, CR-12 item 5); only acceptance of the case text remains.
+
+
+### TBR-4 superseded close-by condition (CR-12 item 5, 2026-11-04)
+
+Current entry: [TBR/TBC register](requirements.md#tbd--tbr--tbc-register-baseline-v10-2026-10-26-amendment-1-2026-10-27).
+
+was to stay open until the store SDD baseline (history; superseded below).
+
+
+### TBR-4 CR-13 interim status (2026-11-04)
+
+Current entry: [TBR/TBC register](requirements.md#tbd--tbr--tbc-register-baseline-v10-2026-10-26-amendment-1-2026-10-27).
+
+*Status note 2026-11-04 (CR-13): OQ-16 closed; TBR-4 not closed and not accepted.*
+
+
+### TBR-4 superseded CR-14 status and question (2026-11-05)
+
+Current entry: [TBR/TBC register](requirements.md#tbd--tbr--tbc-register-baseline-v10-2026-10-26-amendment-1-2026-10-27).
+
+*Status note 2026-11-05 (CR-14 item 4; history, superseded by CR-15): Brian Prascher's ruling of 2026-11-05 (chess-a0r.1.53) keeps TBR-4 open and carries it as a condition of the SDD baseline v1.0 (tracker chess-e64; systems engineer proposes, Brian reviews; before store code, chess-a0r.3.6). The store SDD is baselined at v1.0 with TBR-4 open. Open question for Brian: CR-12 item 5 and FIND-R23-005 (readiness-step2-3.md) said TBR-4 should be accepted before the store SDD baseline; the 2026-11-05 ruling as given does not do that. CR-12 is not amended; whether the condition is to be read as superseding that wording is Brian's to confirm.*
+
+
+### TBR-4 CR-15 supersession trace (2026-11-06)
+
+Current entry: [TBR/TBC register](requirements.md#tbd--tbr--tbc-register-baseline-v10-2026-10-26-amendment-1-2026-10-27).
+
+His 2026-11-05 ruling (TBR-4 kept open as a condition of the SDD baseline v1.0) supersedes CR-12 item 5 and FIND-R23-005; CR-12 is not amended.
+
+## Additional superseded wording extracted by CR-60 (2026-12-06)
+
+The following phrases were present in the active requirements document as replacement narration. They are retained here with their source dates and decision identifiers; current statements remain in `requirements.md`.
+
+### PLY-5 superseded Training-rating rule (2026-10-26)
+
+Source: PLY-5; decision Q70. Exact superseded wording:
+
+> Training: Elo not affected (casual)
+
+Current entry: [PLY-5](requirements.md#ply-5-agreed-2026-10-24-amended-2026-10-26-q49q70-play-modes-training-vs-strict).
+
+### PLY-6 superseded length wording (CR-4, 2026-10-28)
+
+Source: PLY-6; CR-4, Q75, TBD-4. Exact superseded wording:
+
+> 128 Unicode characters
+
+Current entry: [PLY-6](requirements.md#ply-6-agreed-2026-10-26-q48q63-player-identity-and-name-rules).
+
+### PLY-7 superseded round-1 reset scope (2026-10-26)
+
+Source: PLY-7; Q62, architecture OQ-8, G-20, D-26; CR-1. Exact superseded wording:
+
+> round-1 open scope
+
+> a reset is refused while the Player has an unfinished game
+
+Current entry: [PLY-7](requirements.md#ply-7-agreed-2026-10-26-q48q62q76-reset-a-human-players-data).
+
+### GAME-4 superseded round-2 h-c interpretation and round-1 abort rules (2026-10-26)
+
+Source: GAME-4; Q77. Exact superseded wording:
+
+> the limit also applied to a computer Player in an unfinished h–c game
+
+Source: GAME-4; round 1. Exact superseded wording:
+
+> aborting a Strict game counts as a loss for Elo
+
+> abort is available in every matchup
+
+Current entry: [GAME-4](requirements.md#game-4-agreed-2026-10-26-q49q60q61q77-unfinished-games-interruptions-and-deliberate-ends).
+
+### RULE-2 superseded draw wording and round-1 abort rule (2026-10-26)
+
+Source: RULE-2; Q60 and round 1. Exact superseded wording:
+
+> offer/accept draw (human–human)
+
+> aborting a rated Strict game counts as a loss
+
+Current entry: [RULE-2](requirements.md#L343).
+
+### ENG-1 superseded clock check (Q75, 2026-10-26)
+
+Source: ENG-1; Q75. Exact superseded wording:
+
+> computer Player respects the clock
+
+Current entry: [ENG-1](requirements.md#L423).
+
+### PLY-4 and ELO-1 superseded computer-rating rules (Q41/Q70, 2026-10-26)
+
+Source: PLY-4; Q41/Q70. Exact superseded wording:
+
+> each computer Player's static Elo lies within its class's Elo band; Grand Master computers span 2500–3000
+
+Source: ELO-1; Q41. Exact superseded wording:
+
+> games against the computer are rated against a fixed nominal Elo per difficulty level, that computer ratings never change, and that only human Players' Elo changes
+
+Current entries: [PLY-4](requirements.md#L154) and [ELO-1](requirements.md#L754).
+
+### IF-5 superseded export format Q74 (2026-10-26)
+
+Source: IF-5; Q74. Exact superseded wording:
+
+> JSON/CSV + PGNs
+
+Current entry: [IF-5](requirements.md#L1203).
+
+### ELO-2 superseded Training rule Q70 and computer-game rule Q59 (2026-10-26)
+
+Source: ELO-2; Q70. Exact superseded wording:
+
+> Training-mode games are casual and never change Elo
+
+Source: ELO-2; Q59. Exact superseded wording:
+
+> computer-vs-computer games change no rating
+
+Current entry: [ELO-2](requirements.md#L789).
+
+### UI-1 superseded move-input setting Q52 confirm-move setting Q65 and sound-setting proposals (2026-10-26)
+
+Source: UI-1; Q52. Exact superseded wording:
+
+> move-input method defaults
+
+Source: UI-1; Q65. Exact superseded wording:
+
+> confirm-move setting
+
+Source: UI-1; round 2 and Q52. Exact superseded wording:
+
+> "sound" (2026-10-24)
+
+> round-1 sound toggle (Q52)
+
+Current entry: [UI-1](requirements.md#L810).
+
+### UI-2 superseded rating-display wording (2026-10-26)
+
+Source: UI-2; Q41/Q57/Q70/Q73/Q79. Exact superseded wording:
+
+> for humans, over time; computers show their static Elo
+
+Current entry: [UI-2](requirements.md#L835).
+
+### ANA-1 superseded analysis-availability wording Q53 (2026-10-26)
+
+Source: ANA-1; Q53. Exact superseded wording:
+
+> at any time
+
+Current entry: [ANA-1](requirements.md#L940).
+
+### GUI-2 superseded input-mixing criterion (Q75, 2026-10-26)
+
+Source: GUI-2; Q75. Exact superseded wording:
+
+> behaves sensibly
+
+Current entry: [GUI-2](requirements.md#L1086).
+
+### GUI-5 superseded proposed minimum (Q55, 2026-10-26)
+
+Source: GUI-5; Q55. Exact superseded wording:
+
+> Minimum window size
+
+Current entry: [GUI-5](requirements.md#L1113).
+
+### NFR-4 superseded privacy wording (Q43, 2026-10-26)
+
+Source: NFR-4; Q43. Exact superseded wording:
+
+> data stays local unless user opts in; no telemetry by default
+
+Current entry: [NFR-4](requirements.md#L1130).
+
+### DAT-4 superseded saved-at-later-run wording (2026-12-04)
+
+Source: DAT-4; correction, PV-DB-31. Exact superseded wording:
+
+> saved at a later run
+
+The correction limits this wording where it was unconditional; the active verification status remains Not Run and the TBR-6 budget remains.
+
+Current entry: [DAT-4](requirements.md#L553).
+
+### TBR-4 prior close-by condition and dispositions (2026-11-04 to 2026-11-06)
+
+Source: TBR-4; CR-12 item 5, CR-14 item 4, CR-15. Exact prior close-by wording:
+
+> must be accepted into the store SDD test list before the store SDD is baselined
+
+CR-14 recorded the store SDD baseline with TBR-4 open. CR-15 later accepted the case as written and closed TBR-4 on 2026-11-06 (Brian Prascher, G2). Current closure and test mapping remain in the active NFR-2 verification and TBR-4 register entry.
+
+Current entries: [NFR-2 verification row](requirements.md#L1128) and [TBR-4 register row](requirements.md#L1338).
+
+### TBD-36 earlier slot and proposal wording (CR-13 / CR-14, 2026-11-04 to 2026-11-05)
+
+Source: TBD-36 register, CR-13 item 6 and CR-14 item 6. The earlier slot, deferral, and proposed wording are retained here; the active register keeps the CR-19 closed decision and current exit map.
+
+> **Before CLI code: planned slot tracker chess-a0r.3.16 (architecture section 13 step 2: the CLI is built after `chess-store`, `chess-engine` and `chess-app`)**; no later than the first release gate (step 3). Brian Prascher deferred it to that slot on 2026-11-05 (CR-14 item 6). *Proposed wording 2026-11-04 (CR-13); Brian Prascher decides, G3*
+
+Current entry: [TBD-36 register row](requirements.md#L1334).
+
+### Q75 items superseded proposed status (2026-11-04)
+
+Source: Items accepted under Q75. Exact prior status description:
+
+> formerly PROPOSED or TBR; now AGREED, Must
+
+The Q75 accepted state remains current; only the earlier proposed/TBR status narration is recorded here.
+
+Current entry: [Q75 accepted items](requirements.md#L1254).
+
+
+## Requirements v1.0 baseline status snapshot (2026-10-26)
+
+Moved from the dated snapshot at the start of `requirements.md`. The statements below describe v1.0 status as it stood on 2026-10-26; the active document retains current governance policy and current status definitions.
+
+> **Baseline statement (v1.0, 2026-10-26).** Every requirement in this document is AGREED with priority Must, or is DELETED. No requirement is PROPOSED, and no detail is TBR. All user questions (Q1–Q79) are answered. What remains open is listed in the TBD/TBR/TBC register, and none of it needs a user decision before implementation starts:
+> - **Values set during design** by the architect: TBD-18 (screen-reader wording), TBD-21 (exit codes), TBD-24 (custom PGN tags), TBD-25 (PGN import size limit), TBD-26 (pinned Stockfish version), TBD-28 (stale-lease takeover time). The architect has proposed values for most of them (architecture §10).
+> - **Engineering estimates (EST)** accepted under Q53. Each must be confirmed by measurement on the baseline Mac.
+> - **One-time source checks** of values accepted from memory: TBC-2 (FIDE Laws), TBC-3 (PGN Standard, including its encoding clause), TBC-4 (WCAG 2.2 contrast criteria), TBC-5 (Nielsen's 0.1 s limit).
+
+Current entry: [requirements document-control and status definitions](requirements.md#L5).
+
+## TBC-11 CR-21 and CR-25 status history (2026-11-09 to 2026-11-11)
+
+Moved dated status-event notes; the current register state remains **Open**, with Brian Prascher as decision owner and the first release gate as close-by.
+
+> **Status 2026-11-09 (CR-21): STILL OPEN, open for release, owner Brian Prascher (not closed).** Brian Prascher accepted the non-blocking handling on 2026-11-09 ("Ok", relayed; tracker chess-a0r.3.34): TBC-11 does not block Phase 3 code (tracker chess-a0r.3.30 title) and stays tracked for release; the first release gate (step 3) close-by is unchanged. The relayed answer does not state a licence conclusion; no ruling on (a) or (b) has been given, and this register gives no legal opinion. Tracker chess-a0r.3.30 stays open **Status 2026-11-11 (CR-25): STILL OPEN, non-blocking for release planning confirmed again by Brian Prascher (relayed, tracker chess-a0r.3.48); owner Brian Prascher; close-by unchanged (before the first release gate, step 3). No licence ruling on (a) or (b) was given; this register gives no legal opinion.**
+
+Current entry: [TBC-11 register row](requirements.md#L1352).
+
+
+
+## GUI-5 prior layout-scope wording (2026-10-24)
+
+Source: GUI-2 verification, 2026-10-24; Q75 later agreed responsive layout scaling. Exact prior wording:
+
+> responsive/mobile layout is out of scope
+
+Current entry: [GUI-5](requirements.md#L1113).
+
+## CR-58 prior priority-approval process wording (2026-12-04)
+
+Source: database requirements, CR-58, corrected by Q3 on 2026-12-04. The current state confirms Must for all 15 requirements; the previous process wording is retained here for provenance.
+
+> Priority: Must (assigned at registration by the systems engineer; not separately put to the approver)
+
+Current entry: [database requirements priority and approval](requirements.md#L618).

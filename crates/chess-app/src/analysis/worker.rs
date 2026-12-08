@@ -225,7 +225,6 @@ pub(crate) async fn start<S, F, P, A, C>(
 where
     S: WorkerStore,
     F: EngineFactory + 'static,
-    F::Handle: 'static,
     P: GameContextProvider + LiveGameProvider + 'static,
     A: AnalysisUsedSink + 'static,
     C: WorkerClock,
@@ -424,7 +423,6 @@ impl<S, F, P, A, C> Worker<S, F, P, A, C>
 where
     S: WorkerStore,
     F: EngineFactory + 'static,
-    F::Handle: 'static,
     P: GameContextProvider + LiveGameProvider + 'static,
     A: AnalysisUsedSink + 'static,
     C: WorkerClock,
